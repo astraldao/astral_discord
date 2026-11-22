@@ -77,15 +77,16 @@ const cancelJob=(job,reason)=>{
 const configured=()=>{const c=settings.get();if(!c.lobbyId || !c.targetIds.length)throw new EntryError('管理者が /admin の「VC設定」でロビーと行き先を設定してください。');return c;};
 class EntryError extends Error {}
 
-async function validate(job) {
+async function validate(job,{freshMember=true,freshChannel=false}={}) {
   if(sharedResources?.imageBusy)throw new EntryError('画像の処理中です。完了後に入室してください。');
   if(voiceProbe?.busy)throw new EntryError('処理速度を測定中です。完了または中断後に入室してください。');
   job.abort.signal.throwIfAborted();
   if(job.revision !== revision) throw new EntryError('設定が変更されたため中止しました。');
   const c=configured();
   if(c.voice&&(backupReader?.active||readingActive()))throw new EntryError('メイン・サブの読み上げ中です。開始したサーバーで停止してから入室してください。');
-  const member = await guild.members.fetch({user: job.userId, force: true});
-  const channel = await guild.channels.fetch(job.channelId);
+  const member = (!freshMember&&guild.members.cache?.get(job.userId)) ||
+    await guild.members.fetch({user: job.userId, force: true});
+  const channel = await guild.channels.fetch(job.channelId,{force:freshChannel});
   job.abort.signal.throwIfAborted();
   if(job.revision !== revision) throw new EntryError('設定が変更されたため中止しました。');
   if(c.voice&&(backupReader?.active||readingActive()))throw new EntryError('メイン・サブの読み上げ中です。開始したサーバーで停止してから入室してください。');
@@ -120,12 +121,13 @@ async function run(job) {
     notice = await channel.send(announcement);
     const deadline = performance.now() + c.seconds*1000;
     for (let remaining = c.seconds; remaining > 0; remaining--) {
-      await validate(job);
+      // The gateway cache covers countdown ticks. Re-fetch before moving.
+      await validate(job,{freshMember:false});
       if (audio && !audio.healthy()) throw new EntryError('音声接続が切れたため中止しました。');
       await updateJob(job,{...countdownCard(channel.name,remaining,c.seconds),components:[cancelButton(job)]});
       await delay(Math.max(0, deadline - (remaining - 1) * 1000 - performance.now()), undefined, {signal: job.abort.signal});
     }
-    ({member, channel} = await validate(job));
+    ({member, channel} = await validate(job,{freshChannel:true}));
     if (audio && !audio.healthy()) throw new EntryError('音声接続が切れたため中止しました。');
     job.abort.signal.throwIfAborted();
     phase='move';
@@ -161,8 +163,7 @@ async function choose(interaction,page=0) {
   const member = await guild.members.fetch({user:interaction.user.id,force:true});
   if(c.voice&&(backupReader?.active||readingActive()))throw new EntryError('メイン・サブの読み上げ中です。開始したサーバーで停止してから入室してください。');
   if(member.voice.channelId!==c.lobbyId){await interaction.editReply(await lobbyEntryGuide({guild,member,lobbyId:c.lobbyId}));return;}
-  await guild.channels.fetch();
-  const choices = [...guild.channels.cache.values()].filter(channel => canEnter(channel, member, guild.members.me, c.lobbyId, c.targetIds)
+  const choices = c.targetIds.map(id=>guild.channels.cache.get(id)).filter(channel => canEnter(channel, member, guild.members.me, c.lobbyId, c.targetIds)
     && (!c.voice || channel.permissionsFor(guild.members.me).has(P.Speak))).sort((a,b) => a.rawPosition - b.rawPosition);
   if (!choices.length) throw new EntryError('現在入室できるVCがありません。');
   if (choices.length > 125) throw new EntryError('入室先VCの数を125個以下にしてください。');

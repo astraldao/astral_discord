@@ -55,8 +55,8 @@ function recurrenceSource(s,store){
   if(!r||r.calendarId!==s.calendarId||!e||e.revision!==r.sourceRevision)throw new ScheduleError('元の予定が変更されました。予定の詳細から選び直してください。');
   return {r,c,e};
 }
-function calendarMessage(m,c,month,today=new Date(Date.now()+9*3600000).toISOString().slice(0,10),note='',selectedDate,hint=''){
-  const image=calendarImage(month,c.events,{today,title:c.title,selectedDate}),title=m.embeds[0].toJSON().title;
+function calendarMessage(m,image,{note='',selectedDate,hint=''}={}){
+  const title=m.embeds[0].toJSON().title;
   const count=selectedDate?`月全体 **${image.layout.count}件** · 選択日 **${image.layout.cells.find(c=>c.date===selectedDate)?.items.length??0}件**`:`予定 **${image.layout.count}件**`;
   const cover=payload(title,`${note?`${note}\n\n`:''}${count} · 日本時間${hint?`\n\n${hint}`:''}`).embeds[0].setImage('attachment://calendar.png');
   m.embeds[0].setTitle(selectedDate?'この日の予定':'予定の一覧');
@@ -64,7 +64,7 @@ function calendarMessage(m,c,month,today=new Date(Date.now()+9*3600000).toISOStr
 }
 export function schedulePanel(c,p){
   const events=eventsFor(c,p.month),list=events.slice(0,12).map(e=>`**${dateLabel(e)} · ${eventTime(e)}**\n${safe(e.title)}`).join('\n\n');
-  return calendarMessage(payload(`📅  ${safe(c.title)} · ${monthName(p.month)}`,`${list||'この月の予定はまだありません。'}${events.length>12?`\n\nほか ${events.length-12}件。下のボタンで一覧を開けます。`:''}\n\n日本時間`,{components:[row(new ButtonBuilder().setCustomId(`schedule:panel:${p.id}`).setLabel('カレンダーを開く').setStyle(ButtonStyle.Primary))]}),c,p.month,'');
+  return calendarMessage(payload(`📅  ${safe(c.title)} · ${monthName(p.month)}`,`${list||'この月の予定はまだありません。'}${events.length>12?`\n\nほか ${events.length-12}件。下のボタンで一覧を開けます。`:''}\n\n日本時間`,{components:[row(new ButtonBuilder().setCustomId(`schedule:panel:${p.id}`).setLabel('カレンダーを開く').setStyle(ButtonStyle.Primary))]}),calendarImage(p.month,c.events,{title:c.title}));
 }
 const pages=(s,items,size)=>{const count=Math.max(1,Math.ceil(items.length/size));s.page=Math.max(0,Math.min(count-1,s.page??0));return {count,items:items.slice(s.page*size,(s.page+1)*size)};};
 export function scheduleScreen(s,store,note=''){
@@ -94,7 +94,9 @@ export function scheduleScreen(s,store,note=''){
         ...(p.count>1?[row(button(s,'days-prev','前のページ').setDisabled(picker.page===0),button(s,'days-next','次のページ').setDisabled(picker.page===p.count-1))]:[]),
         actionPicker(`schedule:${s.id}:${s.turn}:actions`,scheduleActions(s,c),'日付の表示・入力を選ぶ'),
         row(button(s,'list','選ばず戻る')),
-      ]});m=calendarMessage(m,c,picker.month,s.today,'',s.date?.startsWith(picker.month)?s.date:undefined);m.embeds[1].setTitle('日付を選ぶ');
+      ]});const selectedDate=s.date?.startsWith(picker.month)?s.date:undefined;
+      const today=s.today??new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+      m=calendarMessage(m,calendarImage(picker.month,c.events,{today,title:c.title,selectedDate}),{selectedDate});m.embeds[1].setTitle('日付を選ぶ');
     }else if(s.view==='repeat-settings'){
       const r=s.repeat,source=c.events.find(e=>e.id===r?.eventId);
       if(!source||r.calendarId!==c.id)throw new ScheduleError('元の予定を選び直してください。');
@@ -132,6 +134,9 @@ export function scheduleScreen(s,store,note=''){
       m=payload('📅  未送信の予約を解除',`<#${p.channelId}> の実際の投稿を確認してください。\n投稿済みなら解除せず、URLで復旧してください。未送信の予約を解除すると、もう一度送信できるようになります。`,{components:[row(button(s,'confirm-cancel','未送信として解除',ButtonStyle.Danger),button(s,'publication-back','解除せず戻る'))]});
     }else{
       const all=selectedScheduleEvents(c,s),p=pages(s,all,8),range=hasRange(s),textView=range||s.display==='list'||!!s.query;
+      const today=s.today??new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+      const image=s.view==='list'&&!textView?calendarImage(s.month,c.events,{today,title:c.title,selectedDate:s.date}):null;
+      const overflow=image&&!s.date?image.layout.cells.filter(cell=>cell.hidden>0).length:0;
       const day=s.date?` · ${Number(s.date.slice(5,7))}/${Number(s.date.slice(8))}`:'';
       const empty=s.query?'一致する予定がありません。下の「検索語を変える」か「検索を解除」を使ってください。':range?'この期間の予定はまだありません。':s.date?'この日の予定はまだありません。':'この月の予定はまだありません。';
       const details=eventList(p.items,s);
@@ -143,13 +148,14 @@ export function scheduleScreen(s,store,note=''){
         ...(p.items.length?[row(new StringSelectMenuBuilder().setCustomId(`schedule:${s.id}:${s.turn}:event`).setPlaceholder(s.date&&!s.query?'この日の予定を開く':'予定の詳細を開く').addOptions(...p.items.map(e=>({label:e.title,value:e.id,description:`${scheduleInputDate(e)} · ${eventTime(e)}`}))))]:[]),
         row(...navigation),
         ...(p.count>1||s.viaMenu||s.scope==='admin'?[row(...(p.count>1?[button(s,'prev','前のページ').setDisabled(s.page===0),button(s,'next','次のページ').setDisabled(s.page===p.count-1)]:[]),...(s.viaMenu?[new ButtonBuilder().setCustomId('menu:calendar').setLabel('予定表を選ぶ').setStyle(ButtonStyle.Secondary)]:[]),...(s.scope==='admin'?[button(s,'sharing','共有・投稿',ButtonStyle.Primary)]:[]))]:[]),
-        actionPicker(`schedule:${s.id}:${s.turn}:actions`,scheduleActions(s,c),admin?'追加・検索・その他の操作':'検索・日付・その他の操作'),
+        actionPicker(`schedule:${s.id}:${s.turn}:actions`,scheduleActions(s,c,overflow),admin?'追加・検索・その他の操作':'検索・日付・その他の操作'),
       ]});
+      if(image){
+        const hint=s.date?'予定名・時刻は下の文字一覧で確認できます。':'小さい文字や省略した名前は「表示を切り替える → 月の一覧」で読めます。';
+        const overflowHint=overflow?`\n当月の${overflow}日で予定の帯を省略しています。「${s.scope==='admin'?'追加・検索・その他の操作':'検索・日付・その他の操作'} → 省略のある日から探す」で確認できます。`:'';
+        m=calendarMessage(m,image,{note,selectedDate:s.date,hint:hint+overflowHint});
+      }
     }
-  }if(s.view==='list'&&!s.query&&!hasRange(s)&&s.display!=='list'){
-    const c=store.calendar(s.calendarId),overflow=scheduleImageOverflow(s,c);
-    const hint=s.date?'予定名・時刻は下の文字一覧で確認できます。':'小さい文字や省略した名前は「表示を切り替える → 月の一覧」で読めます。';
-    m=calendarMessage(m,c,s.month,s.today,note,s.date,`${hint}${overflow.length?`\n当月の${overflow.length}日で予定の帯を省略しています。「${s.scope==='admin'?'追加・検索・その他の操作':'検索・日付・その他の操作'} → 省略のある日から探す」で確認できます。`:''}`);
   }return {...m,attachments:[]};
 }
 function modal(s,kind,store,today){

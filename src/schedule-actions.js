@@ -1,13 +1,13 @@
 import {selectedScheduleEvents} from './schedule-query.js';
 import {scheduleImageOverflow} from './schedule-days.js';
 const choice=(value,label,description)=>({value,label,description});
-export function scheduleActions(s,calendar){
+export function scheduleActions(s,calendar,overflowDays){
   const publisher=s.scope==='admin',admin=publisher&&!s.readOnly;
   if(s.view==='organize'&&admin)return [choice('bulk-open','日付をまとめて移動','表示範囲から対象を選び、移動前後を確認する'),choice('history','変更履歴・復元','編集・削除前の内容を確認する'),choice('conflicts','時間の重なりを確認','予定表全体を確認する'),choice('tools','検索・整理へ','検索・ICS・共有の操作へ戻る')];
-  if(s.view==='list'){const overflow=scheduleImageOverflow(s,calendar);return [
+  if(s.view==='list'){const overflow=overflowDays??scheduleImageOverflow(s,calendar).length;return [
     ...(admin?[choice('new-event','予定を追加','予定名・日時を入力する')]:[]),
     ...(!s.query?[choice('search','予定を検索','予定名・場所・日付などで探す')]:[]),
-    choice('days',overflow.length?'省略のある日から探す':'日付から探す',overflow.length?`画像で予定を省略した${overflow.length}日を確認する`:'日付と予定件数から選ぶ'),choice('day-today','今日の予定','日本時間の今日を開く'),
+    choice('days',overflow?'省略のある日から探す':'日付から探す',overflow?`画像で予定を省略した${overflow}日を確認する`:'日付と予定件数から選ぶ'),choice('day-today','今日の予定','日本時間の今日を開く'),
     ...(!s.query&&!['week','upcoming'].includes(s.period)?[choice('month-jump','月を指定','表示する年月を入力する')]:[]),
     ...(s.date&&!s.query?[choice('day-clear','月全体に戻る','選択日の絞り込みを解除する')]:[]),
     choice('tools',admin?'検索・整理':'検索・取り出し','ICS保存や予定表の操作を開く'),

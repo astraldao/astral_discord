@@ -179,6 +179,7 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
       const s=session;if(!s||after.guild.id!==guild.id)return;
       if(after.id===s.owner&&after.channelId!==s.voiceId){await stop('開始した人がVCを移動・退出したため停止しました。');return;}
       if(after.id===guild.members?.me?.id&&(after.channelId!==s.voiceId||after.serverMute)){await failed(s,null,'CONNECTION');return;}
+      if(before.channelId===after.channelId)return;
       if(before.channelId===s.voiceId||after.channelId===s.voiceId){try{await access(s);}catch(error){await failed(s,error,'ACCESS');}}
     },async onChannelDelete(channel){
       const s=session;if(s&&(channel.guildId??channel.guild?.id)===guild.id&&[s.textId,s.voiceId].includes(channel.id))await stop('読み上げ元または接続先のチャンネルが削除されたため停止しました。');

@@ -15,6 +15,7 @@ const accents=bands.map(color=>color.map((value,index)=>Math.round(value*0.55+th
 const rawColors=[theme.paper,...accents,...adjacentBackgrounds,...adjacentBackgrounds.flatMap(a=>foregrounds.flatMap(b=>[1,2].map(n=>a.map((v,i)=>Math.round((v*(3-n)+b[i]*n)/3))))),...backgrounds.slice(1),...backgrounds.flatMap(a=>foregrounds.flatMap(b=>[1,2].map(n=>a.map((v,i)=>Math.round((v*(3-n)+b[i]*n)/3)))))];
 const colors=[...new Map(rawColors.map(color=>[color.join(','),color])).values()];
 const palette=Buffer.from(colors.flat()),lookup=Buffer.alloc(32768),exact=new Map(colors.map(([r,g,b],index)=>[(r<<16)|(g<<8)|b,index]));
+const paint=new Map([...backgrounds,...accents,...adjacentBackgrounds].map(color=>[color,Buffer.from([...color,255])]));
 for(let i=0;i<colors.length;i++){const [r,g,b]=colors[i];lookup[((r>>3)<<10)|((g>>3)<<5)|(b>>3)]=i;}
 const fontSize=size=>size>=24?28:20;
 const glyph=(char,size)=>font.glyphs[`${fontSize(size)}:${char}`]??font.glyphs[`${fontSize(size)}:□`];
@@ -90,7 +91,15 @@ export function calendarImage(month,events,{today,selectedDate,title=''}={}){
   const keyMore=shortened.length>titleKey.length||titleKey.some(item=>item.lines.length>2);
   const keyHeight=titleKey.length?34+titleKey.reduce((n,item)=>n+Math.max(44,Math.min(item.lines.length,2)*24+8),0)+(keyMore?26:0):0;
   const footer=42,height=bottom+keyHeight+footer,pixels=Buffer.alloc(width*height*4,255);
-  function rect(x,y,w,h,color){for(let j=Math.max(0,y);j<Math.min(height,y+h);j++)for(let i=Math.max(0,x);i<Math.min(width,x+w);i++){const at=(j*width+i)*4;for(let c=0;c<3;c++)pixels[at+c]=color[c];}}
+  function rect(x,y,w,h,color){
+    const start=Math.max(0,x),end=Math.min(width,x+w);
+    if(start>=end)return;
+    const rgba=paint.get(color);
+    for(let row=Math.max(0,y);row<Math.min(height,y+h);row++){
+      const offset=row*width;
+      pixels.fill(rgba,(offset+start)*4,(offset+end)*4);
+    }
+  }
   function circle(x,y,r,color){for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)if(i*i+j*j<=r*r)rect(x+i,y+j,1,1,color);}
   function text(value,x,y,size,color,maxWidth=width-x){
     x=Math.round(x);y=Math.round(y);const origin=x,right=Math.min(width-left,x+maxWidth),scale=size/fontSize(size);
@@ -156,8 +165,21 @@ export function calendarImage(month,events,{today,selectedDate,title=''}={}){
   return {buffer:encodePng(pixels,width,height,{palette,lookup,exact}),width,height,layout,geometry:{top,left,cellWidth:cell,weeks,gridBottom:bottom,rich,timed,wrapped,titleKeyCount:titleKey.length,shortenedCount:shortened.length,keyHeight}};
 }
 export function calendarAlt(layout){
-  const describe=c=>`${c.today?'（今日）':''}${c.selected?'（選択中）':''}: ${c.items.length}件、${c.items.map(e=>`${time(e.start)} ${e.title}${e.endDate?`（${e.date}〜${e.endDate}）`:''}`).join('、')}`;
-  const current=layout.cells.filter(c=>c.items.length).map(c=>`${c.day}日${describe(c)}`).join('。');
-  const adjacent=layout.contextCells.filter(c=>c.items.length).map(c=>`${c.date}${describe(c)}`).join('。');
-  return `${layout.month}の月間カレンダー。日曜始まり。当月${layout.count}件。前後の月は薄字。${current}${adjacent?`。前後の月の予定：${adjacent}`:''}`.slice(0,1024);
+  const limit=1024;
+  let alt=`${layout.month}の月間カレンダー。日曜始まり。当月${layout.count}件。前後の月は薄字。`;
+  const append=value=>{alt+=value.slice(0,limit-alt.length);return alt.length===limit;};
+  const sections=[[layout.cells,'',cell=>`${cell.day}日`],[layout.contextCells,'。前後の月の予定：',cell=>cell.date]];
+  for(const [cells,prefix,label] of sections){
+    let separator=prefix;
+    for(const cell of cells){
+      if(!cell.items.length)continue;
+      if(append(`${separator}${label(cell)}${cell.today?'（今日）':''}${cell.selected?'（選択中）':''}: ${cell.items.length}件`))return alt;
+      for(const event of cell.items){
+        const dates=event.endDate?`（${event.date}〜${event.endDate}）`:'';
+        if(append(`、${time(event.start)} ${event.title}${dates}`))return alt;
+      }
+      separator='。';
+    }
+  }
+  return alt;
 }

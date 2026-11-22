@@ -269,3 +269,21 @@ test('reading operation cards keep warnings visible and expose reversible detail
   for(const message of [normal,detailed]){const ids=message.components.flatMap(row=>row.toJSON().components).map(c=>c.custom_id).filter(Boolean);assert.equal(new Set(ids).size,ids.length);assert.ok(message.components.length<=5);assert.ok(message.embeds[0].toJSON().description.length<=4096);for(const row of message.components)assert.ok(row.toJSON().components.length<=5);}
   await f.reader.close();
 });
+
+test('unchanged VC membership skips access requests while joins and bot server mute are still handled',async()=>{
+  const guild={id:'guild',members:{me:{id:'bot'}}};
+  let checks=0;
+  const f=await fixture({guild,authorize:async()=>{checks++;}});
+  try{
+    const prior=checks;
+    await f.reader.onVoiceChange({channelId:'voice'},{guild,id:'owner',channelId:'voice',selfMute:true});
+    await f.reader.onVoiceChange({channelId:'voice'},{guild,id:'guest',channelId:'voice',selfDeaf:true});
+    assert.equal(checks,prior);
+    await f.reader.onVoiceChange({channelId:null},{guild,id:'guest',channelId:'voice'});
+    assert.equal(checks,prior+1);
+    await f.reader.onVoiceChange({channelId:'voice'},{guild,id:'bot',channelId:'voice',serverMute:true});
+    assert.equal(f.reader.active,false);
+  }finally{
+    await f.reader.close();
+  }
+});

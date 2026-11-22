@@ -71,3 +71,38 @@ test('direct joins still request the lobby once and distinguish a disconnected m
   assert.deepEqual(moves,[A,A,A]);
   assert.deepEqual(warn.mock.calls.map(call=>call.arguments),[['ロビー移動:',JSON.stringify({code:20,kind:'AbortError'})]]);
 });
+
+test('VC listing uses registered cached channels and countdown refreshes from Discord before moving',async t=>{
+  const {runtime,g,admin}=await fixture(t);
+  await runtime.settings.update(c=>{c.lobbyId=A;c.targetIds=[D];c.voice=false;c.seconds=3;});
+  let memberReads=0,channelReads=0,wholeGuildReads=0,resolveMove;
+  const moved=new Promise(resolve=>{resolveMove=resolve;});
+  admin.displayName='利用者';
+  admin.displayAvatarURL=()=>null;
+  admin.voice={channelId:A,async setChannel(channel){resolveMove(channel.id);}};
+  g.members.cache=new Collection([[U,admin]]);
+  g.members.fetch=async()=>{memberReads++;return admin;};
+  const channel={id:D,type:2,name:'行き先',members:new Collection(),permissionsFor:()=>({has:()=>true}),async send(){return {edit:async()=>{}};}};
+  g.channels.cache.set(D,channel);
+  g.channels.fetch=async (id,options)=>{
+    if(!id)wholeGuildReads++;
+    else if(options?.force)channelReads++;
+    return g.channels.cache.get(id);
+  };
+
+  const reply={
+    guildId:G,id:'entry',user:{id:U},channelId:A,customId:'vc:open',
+    isChatInputCommand:()=>false,isButton:()=>true,isStringSelectMenu:()=>false,
+    async deferReply(){this.deferred=true;},
+    async deferUpdate(){this.deferred=true;},
+    async editReply(message){this.result=message;},
+  };
+  await runtime.interaction(reply);
+  assert.match(reply.result.embeds[0].toJSON().title,/入室先を選択/);
+  assert.equal(wholeGuildReads,0);
+  memberReads=0;
+  await runtime.interaction({...reply,customId:'vc:select:0',values:[D],isButton:()=>false,isStringSelectMenu:()=>true});
+  assert.equal(await moved,D);
+  assert.equal(memberReads,4);
+  assert.equal(channelReads,1);
+});
