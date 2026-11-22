@@ -13,7 +13,7 @@ import {lobbyEntryGuide} from './vc-entry-ui.js';
 import {createVersionController} from './version-ui.js';
 import {createUpdateCapacity} from './update-capacity.js';
 import {GatewayIntentBits, PermissionFlagsBits as P, ActionRowBuilder,
-  StringSelectMenuBuilder, MessageFlags} from 'discord.js';
+  StringSelectMenuBuilder, MessageFlags, RESTJSONErrorCodes as DiscordError} from 'discord.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {updateBusy} from './update-lifecycle.js';
 import {canEnter} from './queue.js';
@@ -217,6 +217,7 @@ async function interaction(interaction) {
   // Acknowledge performance buttons before presence updates and other bookkeeping.
   if(featureComponent&&route.target==='perf'&&!await speedMeasurements.acknowledge(interaction))return;
   let finishActivity=()=>{};
+  let vcPhase='ack',vcAckStarted;
   try {
     const cancellation=interaction.isButton() && interaction.customId.startsWith('vc:cancel:');
     if(!cancellation) {
@@ -227,6 +228,23 @@ async function interaction(interaction) {
         return;
       }
     }
+    let cancelTarget;
+    if(route.target==='vc'){
+      vcAckStarted=performance.now();
+      if(cancellation){
+        cancelTarget=pending.get(interaction.user.id);
+        if(!cancelTarget || interaction.customId!==`vc:cancel:${cancelTarget.interaction.id}` || cancelTarget.moving){
+          await interaction.reply({...payload('✦  キャンセルできません','この予約は終了済み、またはVCへの移動を開始しています。'),flags:MessageFlags.Ephemeral});
+          return;
+        }
+        await interaction.deferUpdate();
+      }else if(interaction.isStringSelectMenu() || (interaction.isButton() && interaction.customId.startsWith('vc:page:'))){
+        await interaction.deferUpdate();
+      }else{
+        await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      }
+      vcPhase='response';
+    }
     finishActivity=resourcePresence.activity();
     speedMeasurements?.leave(interaction);
     imageWorkshop?.leave(interaction);
@@ -234,16 +252,15 @@ async function interaction(interaction) {
       if(stopping)throw new EntryError('Botを終了しています。');
       await interactionHandlers.get(route.target)(interaction);return;
     }
-    if (interaction.isButton() && interaction.customId.startsWith('vc:cancel:')) {
-      const job = pending.get(interaction.user.id);
-      if (!job || interaction.customId !== `vc:cancel:${job.interaction.id}` || job.moving) return interaction.reply({...payload('✦  キャンセルできません','この予約は終了済み、またはVCへの移動を開始しています。'),flags:MessageFlags.Ephemeral});
-      await interaction.deferUpdate();
-      cancelJob(job,'入室をキャンセルしました。');
-      await job.updates;
+    if (cancelTarget) {
+      if(pending.get(interaction.user.id)!==cancelTarget || cancelTarget.moving){
+        await interaction.followUp({...payload('✦  キャンセルできません','この予約は終了済み、またはVCへの移動を開始しています。'),flags:MessageFlags.Ephemeral});
+        return;
+      }
+      cancelJob(cancelTarget,'入室をキャンセルしました。');
+      await cancelTarget.updates;
       await interaction.editReply(payload('✦  入室をキャンセルしました','入室先を選び直せます。',{components:[openButton()]})); return;
     }
-    if (interaction.isStringSelectMenu() || (interaction.isButton() && interaction.customId.startsWith('vc:page:'))) await interaction.deferUpdate();
-    else await interaction.deferReply({flags: MessageFlags.Ephemeral});
     if (stopping) throw new EntryError('Botを終了しています。');
     if (!interaction.isStringSelectMenu()) {await choose(interaction,interaction.customId?.startsWith('vc:page:')?Number(interaction.customId.split(':')[2]):0); return;}
     if (pending.has(interaction.user.id)) throw new EntryError('すでに入室待ちです。先にキャンセルしてください。');
@@ -260,6 +277,12 @@ async function interaction(interaction) {
     }}).catch(error=>{if(!job.abort.signal.aborted)console.error('キュー:',error.name);})
       .finally(()=>{if(pending.get(job.userId)===job)pending.delete(job.userId);});
   } catch (error) {
+    if(route.target==='vc' && [DiscordError.UnknownInteraction,DiscordError.InteractionHasAlreadyBeenAcknowledged].includes(error?.code)){
+      const elapsedMs=vcAckStarted===undefined?null:Math.round(performance.now()-vcAckStarted);
+      const ageMs=Number.isFinite(interaction.createdTimestamp)?Math.max(0,Date.now()-interaction.createdTimestamp):null;
+      console.warn('VC操作:',JSON.stringify({phase:vcPhase,code:error.code,ageMs,elapsedMs}));
+      return;
+    }
     const content = error instanceof EntryError ? error.message : '操作に失敗しました。設定や権限を確認してください。';
     const components=menuComponent||(command&&interaction.commandName==='menu')?[new ActionRowBuilder().addComponents(menuHomeButton())]:featureComponent || (command && ['admin','game','read'].includes(interaction.commandName))?[]:[openButton(),personalReadingButton().addComponents(menuHomeButton())];
     if (interaction.deferred || interaction.replied) await quiet(() => interaction.editReply(payload('✧  確認してください',content,{state:'error',components,feature:themeForNamespace(route.namespace)})));
@@ -283,7 +306,12 @@ function voice(before,after) {
     if(!job.started)void status(job,'✧  予約を取り消しました',job.abort.signal.reason.message,[openButton()]);
   }
   if (c.enforce && c.lobbyId && c.targetIds.includes(after.channelId) && after.channelId !== c.lobbyId) {
-    resourcePresence.track(()=>after.setChannel(c.lobbyId,'予告付き入室にはロビーをご利用ください')).catch(error => console.error('ロビー移動:',error.code ?? error.name));
+    return resourcePresence.track(()=>after.setChannel(c.lobbyId,'予告付き入室にはロビーをご利用ください')).catch(error=>{
+      if(error?.code===DiscordError.TargetUserIsNotConnectedToVoice)return;
+      const code=Number.isInteger(error?.code)?error.code:null;
+      const kind=error?.name==='AbortError'?'AbortError':error?.name==='TimeoutError'?'TimeoutError':'Error';
+      console.warn('ロビー移動:',JSON.stringify({code,kind}));
+    });
   }
 }
 
