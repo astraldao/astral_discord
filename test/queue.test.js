@@ -56,3 +56,16 @@ test('listed VCs allow denied member Connect but still require ViewChannel and b
   assert.equal(canEnter({...c,permissionsFor:m=>({has:bits=>m===user || !bits.includes(1048576n)})},user,bot,'lobby',['target']),false);
   assert.equal(canEnter({...c,userLimit:1},user,bot,'lobby',['target']),false);
 });
+
+test('a waiting entry reports its initial position and each change exactly once',async()=>{
+  const queue=new SerialQueue(),positions=[];
+  let release;
+  const first=queue.add(()=>new Promise(resolve=>{release=resolve;}));
+  const second=queue.add(()=>{}, {onPosition:ahead=>positions.push(ahead)});
+  const third=queue.add(()=>{});
+  await Promise.resolve();
+  assert.deepEqual(positions,[1]);
+  release();
+  await Promise.all([first,second,third]);
+  assert.deepEqual(positions,[1,0]);
+});

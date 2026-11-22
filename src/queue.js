@@ -5,7 +5,10 @@ export class SerialQueue {
   get size() { return this.waiting.length + (this.active ? 1 : 0); }
   positions() {
     this.waiting.forEach((entry,index)=>{
-      try {entry.onPosition?.(index+(this.active?1:0));} catch {}
+      const ahead=index+(this.active?1:0);
+      if(entry.lastPosition===ahead)return;
+      entry.lastPosition=ahead;
+      try {entry.onPosition?.(ahead);} catch {}
     });
   }
   add(task,{signal,onPosition}={}) {

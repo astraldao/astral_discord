@@ -106,3 +106,14 @@ test('VC listing uses registered cached channels and countdown refreshes from Di
   assert.equal(memberReads,4);
   assert.equal(channelReads,1);
 });
+
+test('ordinary chat checks the current dice setting without copying the settings dictionary',async t=>{
+  const {runtime}=await fixture(t);
+  const snapshots=t.mock.method(runtime.settings,'get');
+  for(let n=0;n<100;n++)runtime.message({guildId:G,id:String(n),author:{id:U},content:'こんばんは'});
+  assert.equal(snapshots.mock.callCount(),0);
+  assert.equal(runtime.settings.chatDiceEnabled,true);
+  await runtime.settings.update(c=>{c.chatDice=false;c.volume=55;});
+  assert.equal(runtime.settings.chatDiceEnabled,false);
+  assert.equal(runtime.settings.speechVolume,55);
+});

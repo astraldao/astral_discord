@@ -29,9 +29,9 @@ export function createChatDice({guild,enabled=()=>true,now=()=>performance.now()
         const current=await channel.messages.fetch({message:message.id,force:true,cache:false});
         [member,bot,channel]=await Promise.all([guild.members.fetch({user:message.author.id,force:true}),guild.members.fetchMe({force:true}),guild.channels.fetch(message.channelId,{force:true})]);
         if(!allowed()||current.author?.id!==message.author.id||current.content!==originalContent||current.webhookId||current.author.bot||current.system||current.partial)return;
-        const latest=routeDiceMessage(current.content);if(!latest)return;
+        // The freshly fetched content above must exactly match the routed message.
         let target=current;
-        if(latest.kind==='judge'){
+        if(route.kind==='judge'){
           const beforeRequest=async()=>{
             [member,bot,channel]=await Promise.all([guild.members.fetch({user:message.author.id,force:true}),guild.members.fetchMe({force:true}),guild.channels.fetch(message.channelId,{force:true})]);
             if(!allowed())return false;
@@ -39,9 +39,9 @@ export function createChatDice({guild,enabled=()=>true,now=()=>performance.now()
             [member,bot,channel]=await Promise.all([guild.members.fetch({user:message.author.id,force:true}),guild.members.fetchMe({force:true}),guild.channels.fetch(message.channelId,{force:true})]);
             return Boolean(allowed()&&target.author?.id===message.author.id&&target.content===originalContent&&!target.webhookId&&!target.author.bot&&!target.system&&!target.partial);
           };
-          if(typeof judge!=='function'||await judge(latest.text,{beforeRequest})!==true||!await beforeRequest())return;
+          if(typeof judge!=='function'||await judge(route.text,{beforeRequest})!==true||!await beforeRequest())return;
         }
-        await target.reply({...rollReply(latest.request,random,{embed:channel.permissionsFor(bot)?.has(P.EmbedLinks)===true}),allowedMentions:{parse:[],repliedUser:false},failIfNotExists:true,nonce:message.id,enforceNonce:true});
+        await target.reply({...rollReply(route.request,random,{embed:channel.permissionsFor(bot)?.has(P.EmbedLinks)===true}),allowedMentions:{parse:[],repliedUser:false},failIfNotExists:true,nonce:message.id,enforceNonce:true});
       }finally{pending--;}
     }catch{/* No retries: Discord may have accepted a reply despite a failed request. */}
   }};

@@ -25,6 +25,8 @@ export class SettingsStore {
     catch(error) {if(error.code !== 'ENOENT') throw error;}
     return this.get();
   }
+  get chatDiceEnabled() {return this.value.chatDice!==false;}
+  get speechVolume() {return this.value.volume??30;}
   get() {return structuredClone(this.value);}
   update(change,check=()=>{}) {
     const run=this.tail.then(async () => {
