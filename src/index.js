@@ -57,7 +57,7 @@ const safely=promise=>{void Promise.resolve(promise).catch(()=>{});};
 client.on('messageCreate',m=>{if(ready&&!stopping){route(m.guildId,'message',m);safely(network.mirror.message(m));}});
 client.on('messageUpdate',(_before,after)=>{if(ready&&!stopping)safely(network.mirror.message(after));});
 client.on('messageDelete',m=>{if(ready&&!stopping)safely(network.mirror.remove(m));});
-client.on('messageDeleteBulk',messages=>{if(ready&&!stopping)for(const m of messages.values())safely(network.mirror.remove(m));});
+client.on('messageDeleteBulk',messages=>{if(ready&&!stopping)safely(network.mirror.removeBulk(messages));});
 client.on('threadCreate',t=>{if(ready&&!stopping)safely(network.mirror.thread(t));});
 client.on('threadUpdate',(_before,t)=>{if(ready&&!stopping)safely(network.mirror.thread(t));});
 client.on('threadDelete',t=>{if(ready&&!stopping)safely(network.mirror.thread(t,true));});

@@ -11,10 +11,11 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,Modal
 import {themed,text,acknowledgePrivate,adminHomeButton} from './ui.js';
 import {ServerNetworkError,networkMessage,snowflake} from './server-network-store.js';
 import {inspectCopy} from './server-copy.js';
+import {describePostLimit,linkLimits} from './thread-mirror-limits.js';
 import {inspectMirror} from './thread-mirror.js';
 const {payload}=themed('admin'),row=(...c)=>new ActionRowBuilder().addComponents(...c);
 const states={active:'同期中',paused:'一時停止',copying:'コピー中',complete:'完了',stopped:'停止',uncertain:'結果不明'};
-const reasons={READY:'待機',MANUAL:'管理者の操作',RESTART:'再起動後の確認',LIMIT:'件数・添付容量・本文上限',PERMISSION:'権限・添付の取得・参照先・APIを確認',SOURCE_MISSING:'同期元を確認',API_UNKNOWN:'送信結果が不明：自動再送なし',STORAGE:'保存を確認',STOPPED:'停止',COMPLETE:'完了'};
+const reasons={READY:'待機',MANUAL:'管理者の操作',RESTART:'再起動後の確認',LIMIT:'上限に到達',PERMISSION:'権限・添付の取得・参照先・APIを確認',SOURCE_MISSING:'同期元を確認',API_UNKNOWN:'送信結果が不明：自動再送なし',STORAGE:'保存を確認',STOPPED:'停止',COMPLETE:'完了'};
 export function createServerNetworkUI({client,store,authority,ensureRuntime,copier,mirror,now=Date.now,onDiagnostic=()=>{}}){
  const sessions=new Map();
  const button=(s,action,label,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId(`servers:${s.id}:${s.turn}:${action}`).setLabel(label).setStyle(style);
@@ -40,13 +41,33 @@ export function createServerNetworkUI({client,store,authority,ensureRuntime,copi
   }else if(s.view==='automod-recovery'){
    const p=s.autoMod;title='AutoMod / 結果の確認';description=`**対象サブ** ${p.target}\n**ルールID** ${p.rule}\n\n${p.protected?`**コミュニティの標準メンションルールです**\n${text(p.name)} · 種別 ${p.trigger}\n\nこのルールはDiscordの制約で削除できません。残したまま記録を確認済みにし、新しいコピーでメインの設定へ上書きします。手動削除も不要です。`:p.exists?`**まだ残っています**\n${text(p.name)} · 種別 ${p.trigger} · ${p.enabled?'有効':'無効'}\n\nBotから削除できない場合は、サブの「サーバー設定 → AutoMod」でこのルールを手動削除し、「削除後に再確認」を押してください。無効化だけでは削除済みになりません。\n\nBotで削除する場合は、サブIDを入力してこの1件だけ再試行します。`:'**このルールは削除済みです**\nDiscordの一覧から同じIDがないことを確認しました。削除APIは再送しません。'}\n\n結果を確認できた記録は履歴に残します。新しいコピーには、改めて削除内容の確認とサブID入力が必要です。`;components=[row(...(p.exists&&!p.protected?[button(s,'automod-recheck','削除後に再確認',ButtonStyle.Primary)]:[]),button(s,p.protected?'automod-preserve':p.exists?'automod-resolve':'automod-archive',p.protected?'保護ルールを残して進む':p.exists?'Botで削除…':'確認結果を記録する',p.exists&&!p.protected?ButtonStyle.Danger:ButtonStyle.Primary),button(s,'home','サーバー連携へ'))];
   }else if(s.view==='link'){
-   const l=d.links.find(l=>l.id===s.selected);if(!l)throw new ServerNetworkError('同期設定を選び直してください。');title='スレッド同期 / 状態';description=`**${states[l.state]}** · ${reasons[l.code]}\n元 ${l.source} → 先 ${l.target}\n\nスレッド **${Object.keys(l.threads).length}/200** · 投稿 **${Object.keys(l.messages).length}/2000**\n最終記録 <t:${Math.floor(l.at/1000)}:R>\n${l.operation?`\n結果確認待ち：${l.operation.kind} / ${l.operation.source}\n「送信結果を探す」は新しい投稿を送信しません。`:''}`;
-   const actions=l.state==='active'?[['pause','一時停止'],['catchup','最近の差分を確認']]:l.operation?[['repair','送信結果を探す']]:[['resume','再開して最近の差分を確認']];
-   components=[row(new StringSelectMenuBuilder().setCustomId(`servers:${s.id}:${s.turn}:link-action`).setPlaceholder('同期の操作を選ぶ').addOptions(actions.map(([value,label])=>({value,label})))),row(button(s,'refresh','状態を更新'),button(s,'home','サーバー連携へ'))];
+   const l=d.links.find(l=>l.id===s.selected);if(!l)throw new ServerNetworkError('同期設定を選び直してください。');
+   const held=Object.values(l.held??{}),pages=Math.ceil(held.length/4);
+   s.heldPage=Math.min(Math.max(0,s.heldPage??0),Math.max(0,pages-1));
+   title='スレッド同期 / 状態';
+   const status=l.state==='active'&&held.length?'同期中 · 一部保留':states[l.state];
+   const reason=l.code==='LIMIT'?(linkLimits[l.limit]??'旧版で上限に達しました。再開すると現在の原因を確認できます。'):reasons[l.code];
+   const lines=[
+    `**${status}**${l.code==='READY'?'':` · ${reason}`}`,
+    `元 <#${l.source}> → 先 <#${l.target}>`,
+    `スレッド **${Object.keys(l.threads).length}/200** · 投稿 **${Object.keys(l.messages).length}/2000**`,
+    `最終記録 <t:${Math.floor(l.at/1000)}:R>`,
+   ];
+   if(held.length){
+    lines.push('',`**保留中のスレッド ${held.length}件**${pages>1?`（${s.heldPage+1}/${pages}ページ）`:''}`);
+    for(const h of held.slice(s.heldPage*4,s.heldPage*4+4))lines.push(`[元の投稿を開く](https://discord.com/channels/${d.primary}/${h.channel}/${h.post}) · ${describePostLimit(h)}`);
+    lines.push(l.state==='active'?'元の投稿を修正すると、そのスレッドの投稿を順に反映します。':'元の投稿を修正してから、同期を再開してください。');
+   }
+   if(l.operation)lines.push('',`結果確認待ち：${l.operation.kind} / ${l.operation.source}`,'「送信結果を探す」で確認してください。');
+   description=lines.join('\n');
+   const actions=l.state==='active'?[['catchup',held.length?'保留と最近の差分を確認':'最近の差分を確認'],['pause','一時停止']]:l.operation?[['repair','送信結果を探す']]:[['resume','再開して最近の差分を確認']];
+   components=[row(new StringSelectMenuBuilder().setCustomId(`servers:${s.id}:${s.turn}:link-action`).setPlaceholder('同期の操作を選ぶ').addOptions(actions.map(([value,label])=>({value,label}))))];
+   if(pages>1)components.push(row(button(s,'held-prev','前の4件').setDisabled(s.heldPage===0),button(s,'held-next','次の4件').setDisabled(s.heldPage+1===pages)));
+   components.push(row(button(s,'refresh','状態を更新'),button(s,'home','サーバー連携へ')));
   }else{
    if(d.copies.length){description+='\n\n**構成コピーの記録**\n'+d.copies.map(c=>`${c.review?(c.review.step==='role-order'?'ロール順の拒否を確認済み':c.review.step==='reset-channel'?'必須チャンネル確認済み':c.review.step==='reset-automod'?'AutoMod結果確認済み':'準備確認済み'):states[c.state]} · ロール${Object.keys(c.roles).length-1} / チャンネル${Object.keys(c.channels).length} · ${reasons[c.code]}${c.operation?`\n結果確認待ち：${copyStepInfo(c.operation).label}${blockedChannelId(c)?` / ID ${blockedChannelId(c)}`:''}`:''}${c.lastFailure?`\n直近の停止：${copyStepLabel(c.lastFailure.step)} / ${c.lastFailure.code}`:''}\n完了を確認した操作：${c.completed===undefined?'前版のため不明':`${c.completed}件`}${c.staging?`\n退避チャンネルID（記録） ${c.staging}`:''}`).join('\n');}
    components=[row(new StringSelectMenuBuilder().setCustomId(`servers:${s.id}:${s.turn}:action`).setPlaceholder('サーバー連携の操作を選ぶ').addOptions(operations.map(([value,label,description])=>({value,label,description}))))];
-   if(d.links.length)components.push(row(new StringSelectMenuBuilder().setCustomId(`servers:${s.id}:${s.turn}:select`).setPlaceholder(`スレッド同期 ${d.links.length}件 / 状態・停止・再開`).addOptions(d.links.map((l,n)=>({value:l.id,label:`連携 ${n+1} · ${states[l.state]}`,description:`${l.source} → ${l.target}`})))));
+   if(d.links.length)components.push(row(new StringSelectMenuBuilder().setCustomId(`servers:${s.id}:${s.turn}:select`).setPlaceholder(`スレッド同期 ${d.links.length}件 / 状態・停止・再開`).addOptions(d.links.map((l,n)=>({value:l.id,label:`連携 ${n+1} · ${states[l.state]}${Object.keys(l.held??{}).length?'（一部保留）':''}`,description:`${l.source} → ${l.target}`})))));
    components.push(row(button(s,'refresh','状態を更新'),adminHomeButton()));
    if(!d.sub)description+=`\n\n[Botを招待する](https://discord.com/oauth2/authorize?client_id=${client.user.id}&scope=bot%20applications.commands&permissions=8)`;
   }
@@ -97,8 +118,9 @@ export function createServerNetworkUI({client,store,authority,ensureRuntime,copi
   }else if(action==='save-link'){
    if(copier.busy)throw new ServerNetworkError('構成コピー中はスレッド同期を追加できません。');
    if(s.view!=='confirm-link'||!s.pair)throw new ServerNetworkError('公開範囲を確認してください。');const pair=await authority(i.user.id),current=await inspectMirror(pair.source,pair.target,s.pair.source.id,s.pair.target.id);if(JSON.stringify(current.tags)!==JSON.stringify(s.pair.tags))throw new ServerNetworkError('タグが変わりました。確認し直してください。');const id=randomUUID();await store.update(d=>{if(d.links.length>=8||d.links.some(l=>l.source===current.source.id||l.target===current.target.id))throw new ServerNetworkError('元または先のチャンネルは登録済み、または連携8件の上限です。');d.links.push({id,owner:s.owner,source:current.source.id,target:current.target.id,tags:current.tags,threads:{},messages:{},messageThreads:{},state:'active',code:'READY',revision:0,operation:null,at:now()});},async()=>{await check(s,i)();if(copier.busy)throw new ServerNetworkError('構成コピー中はスレッド同期を追加できません。');});s.selected=id;s.view='link';void mirror.catchup(id).catch(()=>{});note='同期を開始しました。最近の投稿を順に確認しています。';
-  }else if(action==='select'&&s.view==='home'&&i.values?.length===1&&store.get().links.some(l=>l.id===i.values[0])){s.selected=i.values[0];s.view='link';}
-  else if(action==='link-action'&&s.view==='link'&&i.values?.length===1){const l=store.get().links.find(l=>l.id===s.selected),a=i.values[0];if(!l)throw new ServerNetworkError('連携を選び直してください。');if(a==='pause'&&l.state==='active')await mirror.pause(l.id);else if(a==='catchup'&&l.state==='active'){void mirror.catchup(l.id).catch(()=>{});note='最近の差分を順に確認します。';}else if(a==='resume'&&l.state==='paused'&&!l.operation){void mirror.resume(l.id).catch(()=>{});note='権限を再確認して再開します。状態を更新して結果をご確認ください。';}else if(a==='repair'&&l.operation)await mirror.repair(l.id);else throw new ServerNetworkError('最新の状態から操作を選び直してください。');}
+  }else if(action==='select'&&s.view==='home'&&i.values?.length===1&&store.get().links.some(l=>l.id===i.values[0])){s.selected=i.values[0];s.heldPage=0;s.view='link';}
+  else if(s.view==='link'&&['held-prev','held-next'].includes(action)){s.heldPage+=(action==='held-next'?1:-1);}
+  else if(action==='link-action'&&s.view==='link'&&i.values?.length===1){const l=store.get().links.find(l=>l.id===s.selected),a=i.values[0];if(!l)throw new ServerNetworkError('連携を選び直してください。');if(a==='pause'&&l.state==='active')await mirror.pause(l.id);else if(a==='catchup'&&l.state==='active'){void mirror.catchup(l.id).catch(()=>{});note='最近の差分を順に確認します。';}else if(a==='resume'&&l.state==='paused'&&!l.operation){await mirror.resume(l.id,{background:true,check:check(s,i)});note='同期を再開しました。「状態を更新」で差分の確認結果を表示します。';}else if(a==='repair'&&l.operation)await mirror.repair(l.id);else throw new ServerNetworkError('最新の状態から操作を選び直してください。');}
   else if(action==='home'){s.view='home';delete s.plan;delete s.pair;delete s.form;delete s.autoMod;delete s.copyDiagnosis;}else if(action!=='refresh')throw new ServerNetworkError('現在の画面から操作を選び直してください。');
   await check(s,i)();s.turn++;await i.editReply(screen(s,note));
  }catch(e){await failure(i,e,stage,s,locked,ackAttempted||modalAttempted);}finally{if(locked)s.busy=false;}}

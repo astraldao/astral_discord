@@ -56,7 +56,7 @@ test('native SDK channel creation preserves forum tag and reaction emoji plus pe
 test('actual copy settings pass native SDK serialization with numeric system flags',async()=>{const client=new Client({intents:[]});try{const f=await copyFixture(),guild=client.guilds._add({id:S,name:'target',roles:[],channels:[],features:[]});let body;client.rest.patch=async(_url,args)=>{body=args.body;return {id:S,...body,roles:[],features:[]};};f.a.g.systemChannelFlags=3;f.plan=await inspectCopy(f.a.g,f.b.g);f.b.g.edit=data=>guild.edit(data);await f.copier.run(f.plan,U);assert.equal(body.system_channel_flags,3);assert.equal(body.name,f.a.g.name);}finally{await client.destroy();}});
 test('manual copy cancellation stops after the acknowledged call without deleting created resources',async()=>{const f=await copyFixture();let updates=0;await assert.rejects(f.copier.run(f.plan,U,()=>{},()=>{if(++updates===2)f.copier.cancel();}));assert.ok(f.b.writes.some(w=>w.kind==='role'));assert.equal(f.s.get().copies[0].state,'stopped');assert.equal(f.s.get().copies[0].operation,null);assert.equal(f.b.writes.filter(w=>w.kind==='channel').length,0);});
 test('forum create recovery retains the acknowledged starter mapping and never duplicates the first post',async()=>{const f=await mirrorFixture(),m=createThreadMirror(f);f.target.onCreate=()=>{throw new Error('lost');};await m.thread(f.thread);assert.equal(f.link().state,'paused');await m.repair(f.id);assert.ok(f.link().messages[T]);f.target.onCreate=null;await m.resume(f.id);const dest=f.b.g.channels.cache.get(f.link().threads[T]);assert.equal(dest.messages.cache.size,2);assert.equal([...dest.messages.cache.values()].filter(m=>m.content==='先頭').length,1);});
-test('message and thread caps pause with LIMIT before any new publication',async()=>{for(const kind of ['messages','threads']){const f=await mirrorFixture(),m=createThreadMirror(f);await f.store.update(d=>{const l=d.links[0];for(let n=0;n<(kind==='messages'?2000:200);n++)l[kind][String(100000000000000000n+BigInt(n))]=String(200000000000000000n+BigInt(n));});await m.message(f.message);assert.equal(f.link().state,'paused');assert.equal(f.link().code,'LIMIT');assert.equal([...f.b.g.channels.cache.values()].filter(t=>t.parentId===D).length,0);}});
+test('message and thread caps pause with LIMIT before any new publication',async()=>{for(const kind of ['messages','threads']){const f=await mirrorFixture(),m=createThreadMirror(f);await f.store.update(d=>{const l=d.links[0];for(let n=0;n<(kind==='messages'?2000:200);n++)l[kind][String(100000000000000000n+BigInt(n))]=String(200000000000000000n+BigInt(n));});await m.message(f.message);assert.equal(f.link().state,'paused');assert.equal(f.link().code,'LIMIT');assert.equal(f.link().limit,kind);assert.equal([...f.b.g.channels.cache.values()].filter(t=>t.parentId===D).length,0);}});
 test('resuming reconciles missed edits and verified deleted messages in tracked recent threads',async()=>{const f=await mirrorFixture(),m=createThreadMirror(f);await m.message(f.message);const dest=f.b.g.channels.cache.get(f.link().threads[T]),copied=f.link().messages[M];await m.pause(f.id);f.thread.messages.cache.delete(M);await m.resume(f.id);assert.equal(dest.messages.cache.has(copied),false);assert.equal(f.link().messages[M],undefined);assert.equal(f.link().state,'active');});
 test('a message deleted before its create event is processed does not pause the entire mirror',async()=>{const f=await mirrorFixture(),m=createThreadMirror(f);f.thread.messages.cache.delete(M);await m.message(f.message);assert.equal(f.link().state,'active');assert.equal(Object.keys(f.link().threads).length,0);});
 test('removing either configured parent stops synchronization without deleting the destination',async()=>{const f=await mirrorFixture(),m=createThreadMirror(f);await m.message(f.message);const tid=f.link().threads[T];await m.channelDelete(f.source);assert.equal(f.link().code,'SOURCE_MISSING');assert.equal(f.b.g.channels.cache.has(tid),true);});
@@ -69,3 +69,32 @@ test('clean restarts retain enabled sync and catch up without duplicates, while 
 test('copy refuses admin authority supplied only by everyone so copying cannot strip its own control role',async()=>{const f=await copyFixture();for(const r of f.b.bot.roles.cache.values())if(r.id!==S)r.permissions=new PermissionsBitField(0n);await assert.rejects(inspectCopy(f.a.g,f.b.g),/Bot専用ロール/);assert.equal(f.b.writes.length,0);});
 test('asset copying remaps restricted emoji roles and sound icons, and downgrades unsupported animated icons',async()=>{const f=fakeGuild(S),record={emojis:{},stickers:{},sounds:{}},job=structuredClone(record),reads=[];const step=async(_name,operation,save)=>{const r=await operation();save?.(record,r);return r;};await copyGuildAssets({assets:{emojis:[{id:M,name:'dice',animated:false,roles:[R]}],stickers:[{id:T,name:'sticker',tags:'dice',description:'desc',format:1}],sounds:[{id:A,name:'sound',volume:.5,emojiId:M,emojiName:null}],images:{icon:`https://cdn.discordapp.com/icons/${G}/a_${'f'.repeat(32)}.gif?size=1024`}},target:f.g,roles:{[R]:D},step,job,read:async(url)=>{reads.push(url);return Buffer.from('OggS fake asset');}});assert.deepEqual(f.writes.find(w=>w.kind==='emojis').data.roles,[D]);assert.equal(f.writes.find(w=>w.kind==='soundboardSounds').data.emojiId,job.emojis[M]);assert.ok(record.stickers[T]);assert.ok(record.sounds[A]);assert.match(reads.at(-1),/\.png\?size=1024$/);assert.ok(Buffer.isBuffer(f.writes.find(w=>w.kind==='guild').data.icon));});
 test('clean shutdown before a mirror mutation preserves enabled intent for restart instead of falsely reporting permission loss',async()=>{const f=await mirrorFixture();let enabled=true;const m=createThreadMirror({...f,enabled:()=>enabled,authority:async()=>{enabled=false;return f.authority();}});await m.message(f.message);assert.equal(f.link().operation,null);assert.equal(f.link().state,'active');assert.equal(f.link().code,'RESTART');assert.equal(Object.keys(f.link().threads).length,0);});
+
+test('link status shows the source post, actual limit and paginates held threads without exposing content',async()=>{
+ const f=await uiFixture({sub:true}),link=(await mirrorFixture()).link();
+ link.held={};
+ for(let n=0;n<5;n++){
+  const thread=String(BigInt(T)+BigInt(n));
+  link.held[thread]={post:thread,channel:n===0?A:thread,kind:'body',amount:2001,waiting:[thread]};
+ }
+ await f.store.update(d=>{d.links.push(link);});
+ const select=f.click('select',[link.id]);await f.ui.handle(select);
+ const description=i=>i.result.embeds[0].toJSON().description;
+ assert.match(description(select),/同期中 · 一部保留/);assert.match(description(select),/2,001文字/);
+ assert.ok(description(select).includes(`https://discord.com/channels/${G}/${A}/${T}`));
+ assert.equal(description(select).match(/元の投稿を開く/g).length,4);
+ const page=f.click('held-next');await f.ui.handle(page);assert.match(description(page),/2\/2ページ/);
+ assert.equal(description(page).match(/元の投稿を開く/g).length,1);
+ const denied=f.click('held-prev');f.allow(false);await f.ui.handle(denied);assert.doesNotMatch(description(denied),/discord\.com\/channels/);
+});
+
+test('legacy limit status explains how to retry and reports a rejected resume instead of claiming success',async()=>{
+ const f=await uiFixture({sub:true}),link=(await mirrorFixture()).link();
+ Object.assign(link,{state:'paused',code:'LIMIT'});await f.store.update(d=>{d.links.push(link);});
+ const select=f.click('select',[link.id]);await f.ui.handle(select);
+ assert.match(select.result.embeds[0].toJSON().description,/旧版.*再開/);
+ f.mirror.resume=async(_id,options)=>{assert.equal(options.background,true);await options.check();throw new ServerNetworkError('前の同期処理の終了後に再開してください。');};
+ const resume=f.click('link-action',['resume']);await f.ui.handle(resume);
+ const description=resume.result.embeds[0].toJSON().description;
+ assert.match(description,/前の同期処理/);assert.doesNotMatch(description,/同期を再開しました/);
+});
