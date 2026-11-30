@@ -8,8 +8,14 @@ export const postLimits={
  bytes:'添付の合計が10 MiBを超えています',
  fileSize:'添付の容量が元投稿の記録と一致しません',
 };
-export function describePostLimit(h){
+export const imageLimits={
+ imageFit:'元の形式で10 MiB以内に圧縮できません。画像の形式・画素数を確認してください',
+ imageInput:'圧縮する元画像が1枚32 MiBを超えています',
+ imageRead:'元の添付を取得できませんでした',
+};
+export function describePostLimit(h,detail){
  if(h.unavailable)return '元スレッドを開けません。Botと連携作成者の閲覧権限を確認してください';
+ if(h.kind==='bytes'&&Object.hasOwn(imageLimits,detail))return imageLimits[detail]+(h.amount!==undefined?`（元の合計 ${h.amount.toLocaleString('ja-JP')}バイト）`:'');
  const unit={body:'文字',embeds:'件',files:'件',bytes:'バイト'}[h.kind];
  return postLimits[h.kind]+(unit&&h.amount!==undefined?`（${h.amount.toLocaleString('ja-JP')}${unit}）`:'');
 }
@@ -19,7 +25,21 @@ export const linkLimits={
  queue:'処理待ちの上限（100件）。投稿や削除が落ち着いてから再開してください。',
  held:'保留記録の上限。対象の元投稿を修正してから再開してください。',
 };
+// v7.5.5 reads the same 'bytes' hold on rollback. It ignores this optional per-link detail.
+export function updateImageIssues(link,post,detail){
+ if(!link.imageIssues&&!detail)return;
+ const issues=link.imageIssues??={};
+ if(post){if(detail)issues[post]=detail;else delete issues[post];}
+ const held=new Set(Object.values(link.held??{}).filter(h=>h.kind==='bytes').map(h=>h.post));
+ for(const id of Object.keys(issues))if(!held.has(id))delete issues[id];
+ if(!Object.keys(issues).length)delete link.imageIssues;
+}
 export function validMirrorLimits(link,snowflake){
+ if(link.imageIssues!==undefined){
+  const issues=link.imageIssues;
+  if(!issues||typeof issues!=='object'||Array.isArray(issues)||Object.keys(issues).length>heldThreadLimit||
+     !Object.entries(issues).every(([id,reason])=>snowflake(id)&&typeof reason==='string'&&Object.hasOwn(imageLimits,reason)))return false;
+ }
  if(link.limit!==undefined&&(typeof link.limit!=='string'||!Object.hasOwn(linkLimits,link.limit)))return false;
  if(link.held===undefined)return true;
  if(!link.held||typeof link.held!=='object'||Array.isArray(link.held))return false;

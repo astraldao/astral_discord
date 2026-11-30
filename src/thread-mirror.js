@@ -1,10 +1,10 @@
 import {mirrorTagOrder,mirrorTagStages,sameMirrorTags,validMirrorTagIntent} from './thread-mirror-tags.js';
 import {randomUUID} from 'node:crypto';
 import {AuditLogEvent} from 'discord.js';
-import {mirrorPostHash,prepareMirrorPost,mirrorPostMatches,MirrorMediaLimitError} from './thread-mirror-post.js';
+import {mirrorPost,mirrorPostHash,prepareMirrorPost,mirrorPostMatches,mirrorFileDigest,MirrorMediaLimitError} from './thread-mirror-post.js';
 import {legacyMirrorPost,legacyThreadName} from './thread-mirror-legacy.js';
 import {ChannelType as C,PermissionFlagsBits as P} from 'discord.js';
-import {heldThreadLimit,heldPostLimit,linkLimits} from './thread-mirror-limits.js';
+import {heldThreadLimit,heldPostLimit,linkLimits,imageLimits,updateImageIssues} from './thread-mirror-limits.js';
 import {ServerNetworkError,snowflake} from './server-network-store.js';
 class MirrorLinkLimitError extends ServerNetworkError {
  constructor(kind){super(linkLimits[kind]);this.kind=kind;}
@@ -12,7 +12,7 @@ class MirrorLinkLimitError extends ServerNetworkError {
 const types=new Set([C.GuildText,C.GuildAnnouncement,C.GuildForum,C.GuildMedia]);
 const values=x=>[...(x?.values?.()??[])];
 export const mirrorThreadName=t=>String(t.name);
-export {mirrorPost} from './thread-mirror-post.js';
+export {mirrorPost};
 export async function inspectMirror(source,target,sourceId,targetId){
  const [a,b]=await Promise.all([source.channels.fetch(sourceId,{force:true}),target.channels.fetch(targetId,{force:true})]);
  if(!a||!b||a.guildId!==source.id||b.guildId!==target.id||!types.has(a.type)||a.type!==b.type)throw new ServerNetworkError('両サーバーから同じ種類のテキスト/アナウンス/フォーラム/メディアを選んでください。');
@@ -21,6 +21,8 @@ export async function inspectMirror(source,target,sourceId,targetId){
 }
 export function createThreadMirror({client,store,authority,activity=()=>()=>{},enabled=()=>true,readAttachment}){
  const primary=store.get().primary,tails=new Map(),pending=new Map(),overflow=new Map(),scheduled=new Map();let closed=false;
+ const shutdown=new AbortController();
+ const freeze=()=>{closed=true;shutdown.abort();};
  const get=id=>store.get().links.find(l=>l.id===id);
  const pause=(id,code,limit,rev)=>store.update(d=>{
   const l=d.links.find(l=>l.id===id);
@@ -35,10 +37,10 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   return {l:active(id,rev),...pair};
  };
  const modify=(id,fn,check=()=>{})=>store.update(d=>{const l=d.links.find(l=>l.id===id);if(!l)throw new ServerNetworkError('同期設定がありません。');fn(l);},check);
- const prepare=message=>prepareMirrorPost(message,{read:readAttachment});
+ const prepare=message=>prepareMirrorPost(message,{read:readAttachment,signal:shutdown.signal});
  const readable=async(thread,owner)=>{const [actor,bot]=await Promise.all([thread.guild.members.fetch({user:owner,force:true}),thread.guild.members.fetchMe({force:true})]);if(!thread.permissionsFor(actor)?.has([P.ViewChannel,P.ReadMessageHistory])||!thread.permissionsFor(bot)?.has([P.ViewChannel,P.ReadMessageHistory]))throw new ServerNetworkError('元スレッドを閲覧できません。');};
- async function write(id,rev,kind,source,operation,record=()=>{},verify=()=>{},digest,tagIntent){
-  const intent={kind,source,format:'plain',token:randomUUID(),...(digest?{digest}:{}),...(tagIntent??{})};
+ async function write(id,rev,kind,source,operation,record=()=>{},verify=()=>{},digest,intentFields){
+  const intent={kind,source,format:'plain',token:randomUUID(),...(digest?{digest}:{}),...(intentFields??{})};
   await modify(id,l=>{if(l.operation)throw new ServerNetworkError('前の処理の結果が不明です。');l.operation=intent;},async()=>{await guard(id,rev);await verify();});
   const current=get(id);if(closed||!enabled()||current?.state!=='active'||current.revision!==rev)throw new ServerNetworkError('同期設定が変わりました。');await guard(id,rev);await verify();const latest=get(id);if(closed||!enabled()||latest?.state!=='active'||latest.revision!==rev)throw new ServerNetworkError('同期設定が変わりました。');const result=await operation(intent);
   // Recording an acknowledged write must survive a concurrent pause; never send it twice.
@@ -90,7 +92,10 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   }
   const post=await prepare(fresh);
   if(dest.archived||dest.locked)await write(id,rev,'metadata',thread.id,()=>dest.edit({archived:false,locked:false,reason:'同期投稿の差分反映'}),undefined,()=>readable(thread,l.owner));
-  if(known)await write(id,rev,'edit',fresh.id,()=>dest.messages.edit(known,post),record=>{(record.postHashes??={})[fresh.id]=digest;},()=>readable(thread,l.owner),digest);
+  if(known){
+   const compressed=values(fresh.attachments).some((file,i)=>file.size!==post.files[i].attachment.length);
+   await write(id,rev,'edit',fresh.id,()=>dest.messages.edit(known,post),record=>{(record.postHashes??={})[fresh.id]=digest;},()=>readable(thread,l.owner),digest,compressed?{fileDigest:mirrorFileDigest(post.files)}:undefined);
+  }
   else await write(id,rev,'message',fresh.id,()=>dest.send({...post,nonce:fresh.id,enforceNonce:true}),(record,sent)=>{record.messages[fresh.id]=sent.id;record.messageThreads[fresh.id]=thread.id;(record.postHashes??={})[fresh.id]=digest;},()=>readable(thread,l.owner),digest);
   if(thread.archived||thread.locked)await write(id,rev,'metadata',thread.id,()=>dest.edit({archived:thread.archived,locked:thread.locked,reason:'同期元の状態に戻す'}));
  }
@@ -109,12 +114,13 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   if(!error&&!postIds?.length)return;
   if(error&&(!snowflake(error.post)||!(error.channel===threadId||error.channel===l.source&&error.post===threadId)))throw error;
   const waiting=[...new Set([...(remaining??previous?.waiting??[]),...(error?[error.post]:[]),...(postIds??[])])];
-  const next=error?{kind:error.kind,post:error.post,channel:error.channel,...(error.amount!==undefined?{amount:error.amount}:{}),waiting}:{...previous,waiting};
-  if(previous&&next.post===previous.post&&next.kind===previous.kind&&next.channel===previous.channel&&next.amount===previous.amount&&next.unavailable===previous.unavailable&&!remaining&&waiting.length===previous.waiting.length)return;
+  const detail=error&&Object.hasOwn(imageLimits,error.kind)?error.kind:undefined;
+  const next=error?{kind:detail?'bytes':error.kind,post:error.post,channel:error.channel,...(error.amount!==undefined?{amount:error.amount}:{}),waiting}:{...previous,waiting};
+  if(previous&&(!error||l.imageIssues?.[next.post]===detail)&&next.post===previous.post&&next.kind===previous.kind&&next.channel===previous.channel&&next.amount===previous.amount&&next.unavailable===previous.unavailable&&!remaining&&waiting.length===previous.waiting.length)return;
   const entries=Object.values(l.held??{});
   const otherPosts=entries.reduce((count,h)=>count+h.waiting.length,0)-(previous?.waiting.length??0);
   if((!previous&&entries.length>=heldThreadLimit)||otherPosts+waiting.length>heldPostLimit)throw new MirrorLinkLimitError('held');
-  await modify(id,record=>{(record.held??={})[threadId]=next;record.at=Date.now();},()=>active(id,rev));
+  await modify(id,record=>{(record.held??={})[threadId]=next;if(error)updateImageIssues(record,next.post,detail);record.at=Date.now();},()=>active(id,rev));
  }
  async function processItem(id,rev,threadId,postId,operation){
   if(active(id,rev).held?.[threadId]){await remember(id,rev,threadId,postId?[postId]:[]);return false;}
@@ -125,7 +131,7 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
  }
  async function forgetHeld(id,rev,threadId){
   if(!get(id)?.held?.[threadId])return;
-  await modify(id,l=>{delete l.held[threadId];if(!Object.keys(l.held).length)delete l.held;l.at=Date.now();},()=>active(id,rev));
+  await modify(id,l=>{delete l.held[threadId];if(!Object.keys(l.held).length)delete l.held;updateImageIssues(l);l.at=Date.now();},()=>active(id,rev));
  }
  async function retryHeld(id,rev,threadId){
   const {l,source}=await guard(id,rev),held=l.held?.[threadId];if(!held)return;
@@ -189,7 +195,7 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   }
   return Promise.all(jobs);
  }
- return {get busy(){return [...pending.values()].some(n=>n>0);},async close(){closed=true;await Promise.all([...tails.values(),...overflow.values()]);},
+ return {get busy(){return [...pending.values()].some(n=>n>0);},freeze,async close(){freeze();await Promise.all([...tails.values(),...overflow.values()]);},
   message:m=>forMessages([m],false),remove:m=>forMessages([m],true),removeBulk:messages=>forMessages([...messages.values()],true),
   channelDelete:c=>Promise.all(store.get().links.filter(l=>c.id===l.source||c.id===l.target).map(l=>pause(l.id,'SOURCE_MISSING'))),
   thread(t,remove=false){
@@ -244,7 +250,7 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
     const original=await source.channels.fetch(l.source,{force:true});let match=null,sourceThreadId=null;for(const [sid,tid] of Object.entries(l.threads)){const thread=await original.guild.channels.fetch(sid,{force:true});try{await originalMessage(thread,op.source);}catch(e){if(e.code===10008||e.code===10003)continue;throw e;}const dest=await destination(l,pair.target,sid),recent=await dest.messages.fetch({limit:100,cache:false}),found=values(recent).filter(m=>m.author.id===client.user.id&&(op.format==='plain'?String(m.nonce??'')===op.source:m.embeds?.some(e=>e.footer?.text===`astral-sync:${op.source}`)));if(found.length===1){match=found[0];sourceThreadId=sid;}break;}if(!match)throw new ServerNetworkError('送信結果を一意に確認できません。再送せず、Discord側を確認してください。');await modify(id,x=>{if(JSON.stringify(x.operation)!==JSON.stringify(op))throw new ServerNetworkError('状態が変わりました。');x.messages[op.source]=match.id;x.messageThreads[op.source]=sourceThreadId;if(op.format==='plain'&&op.digest)(x.postHashes??={})[op.source]=op.digest;x.operation=null;x.code='MANUAL';x.revision++;},repairCheck);
    }else if(op.kind==='edit'){
     const sid=l.messageThreads[op.source];if(!sid||!l.messages[op.source])throw new ServerNetworkError('投稿の対応表を確認できません。');const original=await source.channels.fetch(sid,{force:true}),fresh=await originalMessage(original,op.source),dest=await destination(l,pair.target,sid),actual=await ownMessage(dest,l.messages[op.source]);
-    await readable(original,l.owner);if(op.format==='plain'){if(op.digest&&op.digest!==mirrorPostHash(fresh)||!await mirrorPostMatches(actual,await prepare(fresh),{read:readAttachment}))throw new ServerNetworkError('編集内容の一致を確認できません。再送せず停止します。');}else{const wanted=legacyMirrorPost(fresh),a=actual.embeds?.[0],w=wanted.embeds[0];if(actual.content!==(wanted.content??'')||a?.description!==w.description||a?.author?.name!==w.author.name||a?.footer?.text!==w.footer.text||JSON.stringify((a?.fields??[]).map(f=>({name:f.name,value:f.value})))!==JSON.stringify(w.fields??[]))throw new ServerNetworkError('編集内容の一致を確認できません。再送せず停止します。');}
+    await readable(original,l.owner);if(op.format==='plain'){if(op.digest&&op.digest!==mirrorPostHash(fresh)||!await mirrorPostMatches(actual,op.fileDigest?mirrorPost(fresh):await prepare(fresh),{read:readAttachment,fileDigest:op.fileDigest,signal:shutdown.signal}))throw new ServerNetworkError('編集内容の一致を確認できません。再送せず停止します。');}else{const wanted=legacyMirrorPost(fresh),a=actual.embeds?.[0],w=wanted.embeds[0];if(actual.content!==(wanted.content??'')||a?.description!==w.description||a?.author?.name!==w.author.name||a?.footer?.text!==w.footer.text||JSON.stringify((a?.fields??[]).map(f=>({name:f.name,value:f.value})))!==JSON.stringify(w.fields??[]))throw new ServerNetworkError('編集内容の一致を確認できません。再送せず停止します。');}
     await modify(id,x=>{if(JSON.stringify(x.operation)!==JSON.stringify(op))throw new ServerNetworkError('状態が変わりました。');if(op.format==='plain')(x.postHashes??={})[op.source]=mirrorPostHash(fresh);x.operation=null;x.code='MANUAL';x.revision++;},repairCheck);
    }else if(op.kind==='delete'){
     const isThread=!!l.threads[op.source],sid=isThread?op.source:l.messageThreads[op.source],destId=isThread?l.threads[op.source]:l.messages[op.source];if(!sid||!destId)throw new ServerNetworkError('削除の対応表を確認できません。');let absent=false;

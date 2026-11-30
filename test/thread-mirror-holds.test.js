@@ -13,7 +13,7 @@ const dest=(f,id=T)=>f.b.g.channels.cache.get(f.link().threads[id]);
 const contents=thread=>[...thread.messages.cache.values()].map(m=>m.content);
 const nextId=(id,n=1)=>String(BigInt(id)+BigInt(n));
 const large='あ'.repeat(2001);
-const tooBig={id:R,name:'private.png',size:MIRROR_UPLOAD_LIMIT+1,url:'PRIVATE_SIGNED_URL'};
+const tooBig={id:R,name:'private.pdf',size:MIRROR_UPLOAD_LIMIT+1,url:'PRIVATE_SIGNED_URL'};
 const emptyHistory=()=>Promise.resolve({threads:new Collection()});
 
 test('resuming a v7.5.4 LIMIT keeps existing mappings and continues other threads in that same catchup',async()=>{
@@ -50,7 +50,7 @@ test('a corrected blocker replays distinct queued replies in source order and ke
  assert.equal(f.link().held,undefined);
  assert.deepEqual(contents(dest(f)),['先頭','hello','after edit','last']);
  const files=dest(f).messages.cache.get(f.link().messages[M]).files;
- assert.deepEqual(files.map(file=>[file.name,file.attachment]),[['private.png',bytes]]);
+ assert.deepEqual(files.map(file=>[file.name,file.attachment]),[['private.pdf',bytes]]);
 });
 
 test('held IDs replay after restart even outside the latest 20 threads / 50 messages',async t=>{

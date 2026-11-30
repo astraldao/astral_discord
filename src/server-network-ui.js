@@ -35,7 +35,7 @@ export function createServerNetworkUI({client,store,authority,ensureRuntime,copi
   else if(s.view==='confirm-copy'){
    const p=s.plan;const retained=Object.entries(p.reset?.reuseChannels??{});for(let at=0;at<retained.length;at+=10)fields.push({name:`保持ID ← 設定のコピー元${retained.length>10?` (${at/10+1})`:''}`,value:retained.slice(at,at+10).map(([from,to])=>`${to} ← ${text(String(p.snapshot?.channels?.find(c=>c.id===from)?.name??'チャンネル').slice(0,24))} · ${from}`).join('\n')});title=p.mode==='replace'?'削除してコピー / 最終確認':'構成コピー / 最終確認';description=`**メイン → サブ**\nコピー先 ${d.sub}\nロール **${p.counts.roles}** · チャンネル **${p.counts.channels}** · タグ **${p.counts.tags}** · 質問 **${p.counts.prompts}**\n絵文字 **${p.counts.emojis}** · スタンプ **${p.counts.stickers}** · サウンド **${p.counts.sounds}** · AutoMod **${p.counts.moderation}**\n\n**サブのサーバー名・基本設定・@everyone権限を変更します。**\n${p.mode==='replace'?`**削除対象**\nチャンネル ${p.reset.channels.length}（保持 ${Object.keys(p.reset.reuseChannels??{}).length}件は既存IDへ設定コピー・過去投稿は残ります） · 通常ロール ${p.reset.roles.length} · AutoMod ${p.reset.moderation.length}（保護ルール ${p.reset.protectedModeration?.length??0}件は既存IDへ設定コピー）\n絵文字 ${p.reset.emojis.length} · スタンプ ${p.reset.stickers.length} · サウンド ${p.reset.sounds.length}\n**既存の投稿・スレッドも失われ、元に戻せません。**`:'チャンネル・ロールは追加し、既存チャンネルは削除しません。'}\nBot内の予定・チップはコピーしません。\n\n${p.warnings.map(w=>`• ${w}`).join('\n')}\n\nコピー中は画面の期限を延長します。途中失敗時は作成済みを残し、自動再実行しません。`;components=[row(button(s,'save-copy',p.mode==='replace'?'削除内容を確認…':'構成コピーを実行',ButtonStyle.Danger),button(s,'home','実行せず戻る'))];
   }else if(s.view==='confirm-link'){
-   title='スレッド同期 / 公開範囲を確認';description=`**${text(s.pair.source.name)} → ${text(s.pair.target.name)}**\n同期元 ${s.pair.source.id}\n同期先 ${s.pair.target.id}\n\n新規投稿・編集・削除、スレッド名・タグ・アーカイブ/ロックを片方向に反映します。**同期先の閲覧者にも内容が公開されます。** 両チャンネルの閲覧権限を確認してください。\n\n開始・再開時は最近20スレッド×各50投稿を確認。過去全履歴の移行ではありません。本文とスレッド名に説明やIDを追加せず、画像・添付を元の形式で再アップロードします（1投稿合計10MiBまで）。投稿者はBot、日時は同期時刻です。リアクション・投票・スタンプ・操作部品・非公開スレッドは再現できません。\n\n再起動後は権限と最近の差分を確認して再開します。結果不明時は停止します。通信のため同時反映・到着時間は保証できません。`;components=[row(button(s,'save-link','公開範囲を確認して同期',ButtonStyle.Primary),button(s,'home','同期せず戻る'))];
+   title='スレッド同期 / 公開範囲を確認';description=`**${text(s.pair.source.name)} → ${text(s.pair.target.name)}**\n同期元 ${s.pair.source.id}\n同期先 ${s.pair.target.id}\n\n新規投稿・編集・削除、スレッド名・タグ・アーカイブ/ロックを片方向に反映します。**同期先の閲覧者にも内容が公開されます。** 両チャンネルの閲覧権限を確認してください。\n\n開始・再開時は最近20スレッド×各50投稿を確認。過去全履歴の移行ではありません。本文とスレッド名に説明やIDを追加せず、添付の合計が10 MiB以内なら原本を送ります。超えたときは対応画像を同じ形式で圧縮します。投稿者はBot、日時は同期時刻です。リアクション・投票・スタンプ・操作部品・非公開スレッドは再現できません。\n\n再起動後は権限と最近の差分を確認して再開します。結果不明時は停止します。通信のため同時反映・到着時間は保証できません。`;components=[row(button(s,'save-link','公開範囲を確認して同期',ButtonStyle.Primary),button(s,'home','同期せず戻る'))];
   }else if(s.view==='copy-diagnostics'){
    title='コピーの動作診断';const previous=d.copies.find(c=>!c.review&&c.lastFailure);description=(previous?`**前回の停止** ${copyStepLabel(previous.lastFailure.step)} / ${previous.lastFailure.code}\n\n`:'')+copyDiagnosticsText(s.copyDiagnosis);components=[row(button(s,'diagnose-copy','診断を更新',ButtonStyle.Primary),button(s,'home','サーバー連携へ'))];
   }else if(s.view==='automod-recovery'){
@@ -55,8 +55,9 @@ export function createServerNetworkUI({client,store,authority,ensureRuntime,copi
    ];
    if(held.length){
     lines.push('',`**保留中のスレッド ${held.length}件**${pages>1?`（${s.heldPage+1}/${pages}ページ）`:''}`);
-    for(const h of held.slice(s.heldPage*4,s.heldPage*4+4))lines.push(`[元の投稿を開く](https://discord.com/channels/${d.primary}/${h.channel}/${h.post}) · ${describePostLimit(h)}`);
-    lines.push(l.state==='active'?'元の投稿を修正すると、そのスレッドの投稿を順に反映します。':'元の投稿を修正してから、同期を再開してください。');
+    for(const h of held.slice(s.heldPage*4,s.heldPage*4+4))lines.push(`[元の投稿を開く](https://discord.com/channels/${d.primary}/${h.channel}/${h.post}) · ${describePostLimit(h,l.imageIssues?.[h.post])}`);
+    if(l.state==='active'&&held.some(h=>h.kind==='bytes'))lines.push('画像は「保留と最近の差分を確認」で圧縮を再試行できます。');
+    else lines.push(l.state==='active'?'元の投稿を修正すると、そのスレッドの投稿を順に反映します。':'元の投稿を修正してから、同期を再開してください。');
    }
    if(l.operation)lines.push('',`結果確認待ち：${l.operation.kind} / ${l.operation.source}`,'「送信結果を探す」で確認してください。');
    description=lines.join('\n');

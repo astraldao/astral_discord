@@ -8,5 +8,5 @@ export async function createServerNetwork({client,primary,ensureRuntime,activity
  const authority=(user,target=store.get().sub)=>networkAuthority(client,primary,target,user);
  const copier=createServerCopier({store,authority,activity}),mirror=createThreadMirror({client,store,authority,activity,enabled});
  const ui=createServerNetworkUI({client,store,authority,ensureRuntime,copier,mirror,onDiagnostic});
- return {store,ui,copier,mirror,get busy(){return copier.busy||mirror.busy;},start:()=>Promise.all(store.get().links.filter(l=>l.state==='active').map(l=>mirror.catchup(l.id))),ids:()=>[primary,...(store.get().sub?[store.get().sub]:[])],freeze(){copier.close();},async drain(){await mirror.close();await store.tail;}};
+ return {store,ui,copier,mirror,get busy(){return copier.busy||mirror.busy;},start:()=>Promise.all(store.get().links.filter(l=>l.state==='active').map(l=>mirror.catchup(l.id))),ids:()=>[primary,...(store.get().sub?[store.get().sub]:[])],freeze(){copier.close();mirror.freeze();},async drain(){await mirror.close();await store.tail;}};
 }
