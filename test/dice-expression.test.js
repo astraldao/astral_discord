@@ -93,7 +93,7 @@ test('obvious advanced requests never need Jev and still reply once with nonce a
 });
 test('Jev can approve an ambiguous advanced request but cannot replace its formula, and edits suppress all draws',async()=>{
   for(const edit of [false,true]){
-    let calls=0;const j=createBeatApiDiceJudge({apiKey:'fixture-key',fetcher:async(_,o)=>{calls++;assert.deepEqual(JSON.parse(o.body).state,{text:'この4d6kh3どうしよう'});return new Response(JSON.stringify({model:'jev-1.14-free',answers:{should_roll:{type:'noul',noul:1}}}),{headers:{'Content-Type':'application/json'}});}}),f=chatFixture('この4d6kh3どうしよう',{edit,judge:(text,options)=>j.decide(text,options)});await f.controller.onMessage(f.message);assert.deepEqual(f.counts(),edit?{replies:0,draws:0}:{replies:1,draws:4});assert.equal(calls,edit?0:1);
+    let calls=0;const j=createBeatApiDiceJudge({apiKey:'fixture-key',fetcher:async(_,o)=>{calls++;assert.deepEqual(JSON.parse(o.body).state,{text:'この4d6kh3どうしよう'});return new Response(JSON.stringify({model:'jev-1.14',answers:{should_roll:{type:'noul',noul:1}}}),{headers:{'Content-Type':'application/json'}});}}),f=chatFixture('この4d6kh3どうしよう',{edit,judge:(text,options)=>j.decide(text,options)});await f.controller.onMessage(f.message);assert.deepEqual(f.counts(),edit?{replies:0,draws:0}:{replies:1,draws:4});assert.equal(calls,edit?0:1);
   }
 });
 test('malformed and adversarial 8000-character inputs finish in a worker without excessive parser work',async()=>{

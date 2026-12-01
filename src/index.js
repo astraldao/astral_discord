@@ -33,7 +33,7 @@ const readingActive=()=>[...runtimes.values()].some(r=>r.readingActive());
 const voiceBusy=()=>sharedResources.imageBusy||[...runtimes.values()].some(r=>r.voiceBusy());
 const globalBusy=()=>network?.busy||sharedResources.busy||[...runtimes.values()].some(r=>r.busy())||resourcePresence.activeCount>1;
 const voiceProbe=createVoiceBenchmark({version:botVersion,onDiagnostic:info=>console.warn('速度測定の操作:',`v${botVersion}`,JSON.stringify(info)),canStart:()=>{if(globalBusy()||voiceBusy())throw new ServerNetworkError('別サーバーを含む操作が進行中です。完了後に測定してください。');},activity:()=>resourcePresence.activity()});
-const diceJudge=createBeatApiDiceJudge({apiKey:env.BEATAPI_API_KEY,model:env.BEATAPI_JEV_MODEL||'jev-1.14-free',paidFallback:env.BEATAPI_JEV_PAID_FALLBACK!=='0'});
+const diceJudge=createBeatApiDiceJudge({apiKey:env.BEATAPI_API_KEY,model:env.BEATAPI_JEV_MODEL,paidFallback:env.BEATAPI_JEV_PAID_FALLBACK});
 async function ensureRuntime(id){
  if(stopping||!network.ids().includes(id))throw new ServerNetworkError('連携先が登録されていません。');
  if(runtimes.has(id))return runtimes.get(id);if(loading.has(id))return loading.get(id);

@@ -22,8 +22,8 @@ test('only related ambiguous candidates reach the judge; unrelated, protected an
   for(const text of [ambiguous,'このサイゼロールどうする','ダイスってどうする'])assert.equal(routeDiceMessage(text)?.kind,'judge',text);
   for(const text of ['おはよう','ありがとう','手を振って','ロールケーキ食べたい','だいすきだよ','ダイスキ','サイコロジーが面白い','ロール紙を買った','ロールバックして','画面をスクロールして','ダイスケくん','a1d10abc','1d10とは？','1d10ふった','1d10ふらない','1d10ふってもいい','1d10ふってもいい？','「1d10ふって」','`1d10ふって`','||1d10ふって||','>>> 引用\n1d10ふって','[1d10](https://example.org)','https://example.org/1d10'])assert.equal(routeDiceMessage(text),null,text);
 });
-function fixture(content,{decision=true,enabled=true,visible=true,deleted=false,edited=false,fail=false}={}){
-  const replies=[],draws=[],judged=[],state={enabled,visible,deleted,edited},message={id:'source',guildId:'guild',channelId:'channel',author:{id:'user',bot:false},content},current={...message,reply:async data=>{replies.push(data);if(fail)throw new Error('unknown');}},member={user:{bot:false}},channel={guildId:'guild',isTextBased:()=>true,isThread:()=>false,permissionsFor:()=>({has:()=>state.visible}),messages:{fetch:async()=>{if(state.deleted)throw new Error('deleted');return {...current,content:state.edited?'1d10ふらない':content};}}},guild={id:'guild',members:{fetch:async()=>member,fetchMe:async()=>({})},channels:{fetch:async()=>channel}},controller=createChatDice({guild,enabled:()=>state.enabled,judge:async(text,options)=>{judged.push(text);return typeof decision==='function'?decision(state,options):decision;},random:(min,max)=>{draws.push([min,max]);return max-1;}});return {state,message,current,replies,draws,judged,controller};
+function fixture(content,{judge,decision=true,enabled=true,visible=true,deleted=false,edited=false,fail=false}={}){
+  const replies=[],draws=[],judged=[],state={enabled,visible,deleted,edited},message={id:'source',guildId:'guild',channelId:'channel',author:{id:'user',bot:false},content},current={...message,reply:async data=>{replies.push(data);if(fail)throw new Error('unknown');}},member={user:{bot:false}},channel={guildId:'guild',isTextBased:()=>true,isThread:()=>false,permissionsFor:()=>({has:()=>state.visible}),messages:{fetch:async()=>{if(state.deleted)throw new Error('deleted');return {...current,content:state.edited?'1d10ふらない':content};}}},guild={id:'guild',members:{fetch:async()=>member,fetchMe:async()=>({})},channels:{fetch:async()=>channel}},controller=createChatDice({guild,enabled:()=>state.enabled,judge:judge??(async(text,options)=>{judged.push(text);return typeof decision==='function'?decision(state,options):decision;}),random:(min,max)=>{draws.push([min,max]);return max-1;}});return {state,message,current,replies,draws,judged,controller};
 }
 test('overlength and unrelated messages are completely silent while huge formulas return limit guidance without drawing',async()=>{
   for(const text of ['あ'.repeat(26)+'1d10','普通の会話です','1d10ふって'+'ね'.repeat(30)]){const f=fixture(text);await f.controller.onMessage(f.message);assert.equal(f.replies.length,0);assert.equal(f.judged.length,0);assert.equal(f.draws.length,0);}
@@ -48,13 +48,18 @@ test('unknown send outcomes never retry or reroll and missing judges leave only 
 });
 
 test('the real Noul adapter and chat controller compose without sending metadata or changing the locally parsed dice',async()=>{
-  let requests=0;const judge=createBeatApiDiceJudge({apiKey:'fixture-key',fetcher:async(_,options)=>{requests++;assert.deepEqual(JSON.parse(options.body).state,{text:ambiguous});return new Response(JSON.stringify({model:'jev-1.14-free',answers:{should_roll:{type:'noul',noul:.95}}}),{headers:{'Content-Type':'application/json'}});}});
-  const f=fixture(ambiguous,{decision:()=>judge.decide(ambiguous)});await f.controller.onMessage(f.message);assert.equal(requests,1);assert.deepEqual(f.draws,[[1,11]]);assert.equal(f.replies.length,1);assert.match(f.replies[0].embeds[0].data.title,/1D10 → 10/);
+  let requests=0;const judge=createBeatApiDiceJudge({apiKey:'fixture-key',fetcher:async(_,options)=>{requests++;assert.deepEqual(JSON.parse(options.body).state,{text:ambiguous});return new Response(JSON.stringify({model:'jev-1.14',answers:{should_roll:{type:'noul',noul:.95}}}),{headers:{'Content-Type':'application/json'}});}});
+  const f=fixture(ambiguous,{judge});await f.controller.onMessage(f.message);assert.equal(requests,1);assert.deepEqual(f.draws,[[1,11]]);assert.equal(f.replies.length,1);assert.match(f.replies[0].embeds[0].data.title,/1D10 → 10/);
 });
-test('the real paid fallback rechecks source edits, deletion, permissions and OFF before disclosing the same text again',async()=>{
+test('fresh source and permissions gate both the paid call and each reply, including a cache hit',async()=>{
   for(const changed of ['edited','deleted','visible','enabled']){
-    const calls=[];const j=createBeatApiDiceJudge({apiKey:'fixture-key',fetcher:async(_,o)=>{calls.push(JSON.parse(o.body).model);f.state[changed]=['edited','deleted'].includes(changed);return new Response('x',{status:429,headers:{'Retry-After':'30'}});}});
-    const f=fixture(ambiguous,{decision:(_state,options)=>j.decide(ambiguous,options)});await f.controller.onMessage(f.message);assert.deepEqual(calls,['jev-1.14-free'],changed);assert.equal(f.replies.length,0,changed);assert.equal(f.draws.length,0,changed);
+    const update=state=>{state[changed]=['edited','deleted'].includes(changed);};
+    let calls=0;
+    const judge=createBeatApiDiceJudge({apiKey:'fixture-key',fetcher:async()=>{calls++;update(first.state);return new Response(JSON.stringify({model:'jev-1.14',answers:{should_roll:{type:'noul',noul:.95}}}),{headers:{'Content-Type':'application/json'}});}});
+    const denied=fixture(ambiguous,{judge});update(denied.state);await denied.controller.onMessage(denied.message);assert.equal(calls,0);
+    const first=fixture(ambiguous,{judge});await first.controller.onMessage(first.message);assert.equal(calls,1);assert.equal(first.draws.length,0);
+    const next=fixture(ambiguous,{judge});update(next.state);await next.controller.onMessage(next.message);assert.equal(next.replies.length,0);assert.equal(next.draws.length,0);
+    const allowed=fixture(ambiguous,{judge});await allowed.controller.onMessage(allowed.message);assert.equal(allowed.replies.length,1);assert.equal(calls,1);
   }
 });
 test('short cheers with a formula roll locally without Jev, while negations, questions and past reports do not',()=>{
@@ -64,4 +69,23 @@ test('short cheers with a formula roll locally without Jev, while negations, que
   for(const input of ['行けない1d100','いけない！1d100','いけ1d100って何','「いけ！1d100」']) assert.equal(routeDiceMessage(input),null,input);
   for(const input of ['それ1d100','それは1d100','さっき1d100いけた'])assert.notEqual(routeDiceMessage(input)?.kind,'local',input);
   assert.equal(routeDiceMessage('いけ！'),null);
+});
+
+test('simultaneous identical chat messages share one paid decision and roll independently against each fresh source',async()=>{
+  const data=new Map(),replies=[],reads=[];
+  let requests=0,draws=0,finishRequest;
+  const judge=createBeatApiDiceJudge({apiKey:'fixture-key',fetcher:()=>{requests++;return new Promise(resolve=>{finishRequest=resolve;});}});
+  const channel={guildId:'guild',isTextBased:()=>true,permissionsFor:()=>({has:()=>true}),messages:{fetch:async({message})=>{reads.push(message);return data.get(message);}}};
+  const guild={id:'guild',members:{fetch:async()=>({user:{bot:false}}),fetchMe:async()=>({})},channels:{fetch:async()=>channel}};
+  const controller=createChatDice({guild,judge,random:()=>++draws});
+  const post=id=>{const message={id,content:ambiguous,channelId:'channel',guildId:'guild',author:{id:'user'+id},reply:async payload=>replies.push(payload)};data.set(id,message);return controller.onMessage(message);};
+  const one=post('one'),two=post('two');await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests,1);assert.equal(draws,0);
+  finishRequest(new Response(JSON.stringify({model:'jev-1.14',answers:{should_roll:{type:'noul',noul:.99}}}),{headers:{'Content-Type':'application/json'}}));
+  await Promise.all([one,two]);await post('three');
+  assert.deepEqual(replies.map(r=>r.nonce).sort(),['one','three','two']);
+  assert.ok(replies.every(r=>r.enforceNonce&&r.failIfNotExists));
+  assert.equal(new Set(replies.map(r=>r.embeds[0].data.title)).size,3);
+  assert.equal(reads.filter(id=>id==='three').length,1);
+  assert.equal(requests,1);assert.equal(draws,3);
 });

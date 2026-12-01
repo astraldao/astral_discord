@@ -182,7 +182,7 @@ function settingsChanged() {
   }
 }
     await guild.channels.fetch(); await guild.members.fetchMe();
-    chatDice=createChatDice({guild,judge:diceJudge.enabled?(text,options)=>diceJudge.decide(text,options):null,enabled:()=>ready&&!stopping&&settings.chatDiceEnabled});
+    chatDice=createChatDice({guild,judge:diceJudge.enabled?diceJudge:null,enabled:()=>ready&&!stopping&&settings.chatDiceEnabled});
     speedMeasurements=createBenchmarkController({guild,access:globalAccess,probe:voiceProbe,onDiagnostic:info=>console.warn('速度測定の操作:',`v${botVersion}`,JSON.stringify(info))});
     backupReader=createBackupReader({guild,enabled:backupEnabled,voiceBusy:()=>voiceProbe.busy||voiceBusy()||resourcePresence.activeCount>1,volume:()=>settings.speechVolume,activity:()=>resourcePresence.activity(),onDiagnostic:failure=>console.warn('読み上げ停止:',failure.code,`v${botVersion}`,JSON.stringify(failure.info??{}))});
     const bannerState=user=>({key:user.banner??null,url:user.bannerURL({extension:'png',size:1024})??null});
