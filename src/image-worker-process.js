@@ -13,16 +13,16 @@ export function withImageWorker(operation,signal){
 }
 
 export function runImageWorker(script,input,{args=[],prefix,maxOutput,timeoutMs,signal,launcher=spawn}){
- const failure=()=>new Error('画像を変換できませんでした。');
+ const failure=(workerExit,timedOut=false)=>Object.assign(new Error('画像を変換できませんでした。'),{workerExit,timedOut});
  return new Promise((resolve,reject)=>{
   if(signal?.aborted){reject(failure());return;}
   const bytes=new BoundedBytes(maxOutput);
-  let child,stopped=false,settled=false,timer;
+  let child,stopped=false,settled=false,timedOut=false,timer;
   const stop=()=>{if(!stopped){stopped=true;child?.kill('SIGKILL');}};
-  const finish=success=>{
+  const finish=(success,exitCode)=>{
    if(settled)return;
    settled=true;clearTimeout(timer);signal?.removeEventListener('abort',stop);
-   if(success&&!stopped&&bytes.length)resolve(bytes.finish());else reject(failure());
+   if(success&&!stopped&&bytes.length)resolve(bytes.finish());else reject(failure(exitCode,timedOut));
    bytes.dispose();
   };
   try{
@@ -30,9 +30,9 @@ export function runImageWorker(script,input,{args=[],prefix,maxOutput,timeoutMs,
     stdio:['pipe','pipe','ignore'],env:{NODE_ENV:'production',UV_THREADPOOL_SIZE:'1',VIPS_CONCURRENCY:'1',MALLOC_ARENA_MAX:'2'},
    });
   }catch{finish(false);return;}
-  timer=setTimeout(stop,timeoutMs);
+  timer=setTimeout(()=>{timedOut=true;stop();},timeoutMs);
   signal?.addEventListener('abort',stop,{once:true});if(signal?.aborted)stop();
-  child.once('error',()=>finish(false));child.once('close',code=>finish(code===0));
+  child.once('error',()=>finish(false));child.once('close',code=>finish(code===0,code));
   child.stdin.on('error',stop);child.stdout.on('error',stop);
   child.stdout.on('data',chunk=>{if(stopped||settled)return;try{bytes.append(chunk);}catch{stop();}});
   if(prefix)child.stdin.write(prefix);

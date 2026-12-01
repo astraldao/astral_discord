@@ -98,3 +98,28 @@ test('legacy limit status explains how to retry and reports a rejected resume in
  const description=resume.result.embeds[0].toJSON().description;
  assert.match(description,/前の同期処理/);assert.doesNotMatch(description,/同期を再開しました/);
 });
+
+test('refresh shows an active catchup and the specific image diagnosis for a held post',async()=>{
+ const fixture=await uiFixture({sub:true}),{store,mirror,ui,click}=fixture;
+ const {id,link}=await mirrorFixture();
+ await store.update(d=>{
+  const record=link();record.held={[T]:{kind:'bytes',channel:T,post:T,waiting:[T],amount:13211697}};
+  record.imageIssues={[T]:'imageFit'};record.imageDiagnostics={[T]:{reason:'timeout',format:'png',index:1,width:4961,height:7016}};
+  d.links.push(record);
+ });
+ let checking=true;mirror.checking=selected=>selected===id&&checking;
+ const open=click('select',[id]);await ui.handle(open);
+ const text=i=>i.result.embeds[0].toJSON().description;
+ assert.match(text(open),/差分を確認中/);assert.match(text(open),/添付1.*PNG.*4,961×7,016.*60秒/);
+ checking=false;const refresh=click('refresh');await ui.handle(refresh);assert.doesNotMatch(text(refresh),/差分を確認中/);
+ assert.match(text(refresh),/保留と最近の差分を確認/);
+});
+
+test('a turn completed during access lookup prevents a superseded activation from running',async()=>{
+ const f=await uiFixture({sub:true}),entered=Promise.withResolvers(),release=Promise.withResolvers();
+ const lookup=f.client.guilds.fetch;let first=true;
+ f.client.guilds.fetch=async id=>{if(first){first=false;entered.resolve();await release.promise;}return lookup(id);};
+ const activation=f.ui.handle(f.click('action',['activate']));await entered.promise;
+ await f.ui.handle(f.click('refresh'));release.resolve();await activation;
+ assert.deepEqual(f.ensured,[]);
+});

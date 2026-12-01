@@ -116,11 +116,12 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   const waiting=[...new Set([...(remaining??previous?.waiting??[]),...(error?[error.post]:[]),...(postIds??[])])];
   const detail=error&&Object.hasOwn(imageLimits,error.kind)?error.kind:undefined;
   const next=error?{kind:detail?'bytes':error.kind,post:error.post,channel:error.channel,...(error.amount!==undefined?{amount:error.amount}:{}),waiting}:{...previous,waiting};
-  if(previous&&(!error||l.imageIssues?.[next.post]===detail)&&next.post===previous.post&&next.kind===previous.kind&&next.channel===previous.channel&&next.amount===previous.amount&&next.unavailable===previous.unavailable&&!remaining&&waiting.length===previous.waiting.length)return;
+  const sameIssue=!error||l.imageIssues?.[next.post]===detail&&JSON.stringify(l.imageDiagnostics?.[next.post])===JSON.stringify(error.diagnosis);
+  if(previous&&sameIssue&&next.post===previous.post&&next.kind===previous.kind&&next.channel===previous.channel&&next.amount===previous.amount&&next.unavailable===previous.unavailable&&!remaining&&waiting.length===previous.waiting.length)return;
   const entries=Object.values(l.held??{});
   const otherPosts=entries.reduce((count,h)=>count+h.waiting.length,0)-(previous?.waiting.length??0);
   if((!previous&&entries.length>=heldThreadLimit)||otherPosts+waiting.length>heldPostLimit)throw new MirrorLinkLimitError('held');
-  await modify(id,record=>{(record.held??={})[threadId]=next;if(error)updateImageIssues(record,next.post,detail);record.at=Date.now();},()=>active(id,rev));
+  await modify(id,record=>{(record.held??={})[threadId]=next;if(error)updateImageIssues(record,next.post,detail,error.diagnosis);record.at=Date.now();},()=>active(id,rev));
  }
  async function processItem(id,rev,threadId,postId,operation){
   if(active(id,rev).held?.[threadId]){await remember(id,rev,threadId,postId?[postId]:[]);return false;}
@@ -157,7 +158,7 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
  }
  function enqueue(link,operation,subject){
   if(closed||!enabled()||link?.state!=='active')return Promise.resolve();
-  const key=subject&&`${link.id}/${link.revision}/${subject}`;
+  const key=subject&&`${link.id}/${link.revision}/${subject}`,catchup=subject==='catchup';
   if(key&&scheduled.has(key))return scheduled.get(key);
   if((pending.get(link.id)??0)>=100){
    if(!overflow.has(link.id))overflow.set(link.id,pause(link.id,'LIMIT','queue',link.revision).finally(()=>overflow.delete(link.id)));
@@ -166,7 +167,7 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   pending.set(link.id,(pending.get(link.id)??0)+1);
   const run=(tails.get(link.id)??Promise.resolve()).then(async()=>{
    // A queued refresh fetches the current source. Once it starts, later changes need a new turn.
-   if(key)scheduled.delete(key);
+   if(key&&!catchup)scheduled.delete(key);
    const current=get(link.id);if(current?.state!=='active'||current.revision!==link.revision)return;
    const finish=activity();
    try{await operation(link.revision);}catch(e){
@@ -174,7 +175,10 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
     else if(closed||!enabled())await modify(link.id,l=>{if(l.state==='active'&&l.revision===link.revision){l.code='RESTART';l.revision++;}});
     else await pause(link.id,e instanceof MirrorLinkLimitError?'LIMIT':'PERMISSION',e instanceof MirrorLinkLimitError?e.kind:undefined,link.revision);
    }finally{finish();}
-  }).finally(()=>pending.set(link.id,Math.max(0,(pending.get(link.id)??1)-1)));
+  }).finally(()=>{
+   if(catchup)scheduled.delete(key);
+   pending.set(link.id,Math.max(0,(pending.get(link.id)??1)-1));
+  });
   if(key)scheduled.set(key,run);
   tails.set(link.id,run.catch(()=>{}));return run;
  }
@@ -195,7 +199,8 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   }
   return Promise.all(jobs);
  }
- return {get busy(){return [...pending.values()].some(n=>n>0);},freeze,async close(){freeze();await Promise.all([...tails.values(),...overflow.values()]);},
+ return {get busy(){return [...pending.values()].some(n=>n>0);},
+  checking(id){const link=get(id);return link?.state==='active'&&scheduled.has(`${id}/${link.revision}/catchup`);},freeze,async close(){freeze();await Promise.all([...tails.values(),...overflow.values()]);},
   message:m=>forMessages([m],false),remove:m=>forMessages([m],true),removeBulk:messages=>forMessages([...messages.values()],true),
   channelDelete:c=>Promise.all(store.get().links.filter(l=>c.id===l.source||c.id===l.target).map(l=>pause(l.id,'SOURCE_MISSING'))),
   thread(t,remove=false){

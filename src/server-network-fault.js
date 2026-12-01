@@ -19,4 +19,16 @@ export class NetworkWriteError extends ServerNetworkError {
 export async function networkWrite(step,operation){try{return await operation();}catch(e){throw new NetworkWriteError(step,e);}}
 // Discord reports an unconfigured welcome screen with this exact code. Missing access is never an empty setting.
 export const readWelcome=(guild,side)=>networkRead(`${side}-welcome`,async()=>{try{return await guild.fetchWelcomeScreen();}catch(e){if(e?.code===10069)return null;throw e;}});
-export function networkDiagnostic(stage,error){const known=error instanceof NetworkReadError||error instanceof NetworkWriteError;return {stage:['open','copy-preview','copy-apply','interaction'].includes(stage)?stage:'interaction',phase:known?error.phase:error instanceof ServerNetworkError?'validation':'unknown',code:known?error.safeCode:safeNetworkCode(error),...(stage==='copy-preview'?{outcome:'not-started'}:{})};}
+const panelCodes=new Set(['SCREEN_EXPIRED','SCREEN_CHANGED','OPERATION_BUSY','ACCESS_REQUIRED','ACTION_UNAVAILABLE']);
+export class NetworkPanelError extends ServerNetworkError {
+ constructor(code,message){super(message);this.safeCode=panelCodes.has(code)?code:'INPUT_REJECTED';}
+}
+export function networkDiagnostic(stage,error){
+ const known=error instanceof NetworkReadError||error instanceof NetworkWriteError;
+ const validation=error instanceof ServerNetworkError,panel=stage==='interaction'||stage==='open';
+ // Copy failures use the persistent network-code vocabulary, including during rollback.
+ let code=known?error.safeCode:safeNetworkCode(error);
+ if(!known&&panel&&validation)code=error instanceof NetworkPanelError?error.safeCode:'INPUT_REJECTED';
+ return {stage:['open','copy-preview','copy-apply','interaction'].includes(stage)?stage:'interaction',
+  phase:known?error.phase:validation?'validation':'unknown',code,...(stage==='copy-preview'?{outcome:'not-started'}:{})};
+}

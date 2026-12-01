@@ -1,9 +1,12 @@
-import sharp from 'sharp';
-import {mirrorImageInputLimit,mirrorImagePixelLimit,matchesMirrorImage} from '../src/thread-mirror-image.js';
+import {mirrorImageInputLimit,mirrorImagePixelLimit,mirrorScanPixelLimit,mirrorImageExit,matchesMirrorImage} from '../src/thread-mirror-image.js';
 import {MIRROR_UPLOAD_LIMIT} from '../src/thread-mirror-limits.js';
 
-sharp.cache(false);
-sharp.concurrency(1);
+let sharp;
+const failure=reason=>Object.assign(new Error(),{reason});
+const started=performance.now();
+function timeForRefinement(lastTrialMs){
+ return performance.now()-started+Math.max(2000,lastTrialMs*2)<45000;
+}
 const [format,inputSize,targetSize]=process.argv.slice(2),size=Number(inputSize),budget=Number(targetSize);
 
 // Keep only fitting encodings between attempts. The original is always the input of each trial.
@@ -12,40 +15,54 @@ async function measure(pipeline){
  return {length:bytes.length,bytes:bytes.length<=budget?bytes:null};
 }
 async function highestFitting(low,high,best,encode){
- while(high-low>1){
+ let trialMs=0;
+ while(high-low>1&&timeForRefinement(trialMs)){
+  const before=performance.now();
   const mid=Math.floor((low+high)/2),candidate=await encode(mid);
+  trialMs=performance.now()-before;
   if(candidate.bytes){low=mid;best=candidate;}else high=mid;
  }
  return best.bytes;
 }
 async function fitDimensions(edge,fullLength,encode){
  let low=0,high=edge,best=null;
- let side=Math.max(1,Math.min(high-1,Math.floor(edge*Math.sqrt(budget/fullLength))));
+ let side=Math.max(1,Math.min(high-1,Math.floor(edge*Math.sqrt(budget/fullLength)*0.97)));
  for(let attempt=0;attempt<12&&high-low>1;attempt++){
-  const candidate=await encode(side);
+  const before=performance.now(),candidate=await encode(side);
   if(candidate.bytes){
    best=candidate.bytes;low=side;
    if(candidate.length>=budget*0.995)break;
   }else high=side;
+  if(best&&!timeForRefinement(performance.now()-before))break;
   side=Math.floor((low+high)/2);
  }
  return best??(await encode(1)).bytes;
 }
 
 async function fit(input){
- const open=()=>sharp(input,{animated:true,limitInputPixels:mirrorImagePixelLimit,failOn:'warning',sequentialRead:true});
+ // Only sequential, static JPEG/PNG scans get a larger source ceiling. The encoder
+ // works on at most the original 16 MiPixels per attempt, including any resize search.
+ const scan=format==='jpeg'||format==='png',maxSource=scan?mirrorScanPixelLimit:mirrorImagePixelLimit;
+ const open=()=>sharp(input,{animated:true,limitInputPixels:maxSource,failOn:'error',sequentialRead:true});
  const m=await open().metadata(),pages=m.pages??1,height=m.pageHeight??m.height;
- if(m.format!==(format==='avif'?'heif':format)||!m.width||!height||pages>256||
-    m.width*height*pages>mirrorImagePixelLimit||Math.max(m.width,height)>16384||
-    pages>1&&!['gif','webp'].includes(format)||format==='avif'&&m.compression!=='av1')return null;
+ if(m.format!==(format==='avif'?'heif':format)||format==='avif'&&m.compression!=='av1')throw failure('format');
+ if(pages>1&&!['gif','webp'].includes(format))throw failure('animation');
+ const area=m.width*height*pages,sourceEdge=Math.max(m.width,height);
+ if(!m.width||!height||pages>256||area>maxSource||sourceEdge>16384)throw failure('geometry');
+ if(scan&&area>mirrorImagePixelLimit&&(m.isProgressive&&format==='png'||m.depth!=='uchar'))throw failure('geometry');
+ let edge=sourceEdge;
+ if(area>mirrorImagePixelLimit){
+  edge=Math.floor(sourceEdge*Math.sqrt(mirrorImagePixelLimit/area));
+  const shorter=Math.min(m.width,height);
+  while(edge*Math.ceil(shorter*edge/sourceEdge)>mirrorImagePixelLimit)edge--;
+ }
  const animation={};
  if(m.delay)animation.delay=m.delay;
  if(m.loop!==undefined)animation.loop=m.loop;
- const edge=Math.max(m.width,height);
  let adaptiveFiltering=true;
  function pipeline(side){
-  let d=open();if(pages===1)d=d.autoOrient();
-  if(side<edge)d=d.resize({width:side,height:side,fit:'inside',withoutEnlargement:true});
+  let d=open();if(pages===1&&m.orientation>1)d=d.autoOrient();
+  if(side<sourceEdge)d=d.resize({width:side,height:side,fit:'inside',withoutEnlargement:true});
   return d;
  }
  function encode(side,quality){
@@ -100,18 +117,25 @@ async function fit(input){
 }
 
 try{
- if(!Number.isSafeInteger(size)||size<1||size>mirrorImageInputLimit||!Number.isSafeInteger(budget)||budget<1||budget>MIRROR_UPLOAD_LIMIT)throw new Error();
+ if(!Number.isSafeInteger(size)||size<1||size>mirrorImageInputLimit||!Number.isSafeInteger(budget)||budget<1||budget>MIRROR_UPLOAD_LIMIT)throw failure('budget');
  const input=Buffer.allocUnsafeSlow(size);
  let used=0;
  for await(const chunk of process.stdin){if(chunk.length>size-used)throw new Error();chunk.copy(input,used);used+=chunk.length;}
- if(used!==size||!matchesMirrorImage(input,format))throw new Error();
+ if(used!==size||!matchesMirrorImage(input,format))throw failure('format');
+ try{sharp=(await import('sharp')).default;}catch{throw failure('engine');}
+ sharp.cache(false);sharp.concurrency(1);
  const output=await fit(input);
- if(!output||output.length>budget||!matchesMirrorImage(output,format))throw new Error();
+ if(!output||output.length>budget)throw failure('budget');
+ if(!matchesMirrorImage(output,format))throw failure('format');
  if(format==='gif'||format==='webp'){
   const info=b=>sharp(b,{animated:true,limitInputPixels:mirrorImagePixelLimit}).metadata();
   const before=await info(input),after=await info(output);
   if((before.pages??1)!==(after.pages??1)||(before.pages??1)>1&&
-     (before.loop!==after.loop||JSON.stringify(before.delay)!==JSON.stringify(after.delay)))throw new Error();
+     (before.loop!==after.loop||JSON.stringify(before.delay)!==JSON.stringify(after.delay)))throw failure('animation');
  }
  process.stdout.write(output);
-}catch{process.exitCode=1;}
+}catch(e){
+ // Only fixed process exit codes cross the worker boundary.
+ const reason=e.reason??(/exceeds pixel limit/i.test(e.message)?'geometry':'decode');
+ process.exitCode=mirrorImageExit[reason]??mirrorImageExit.decode;
+}

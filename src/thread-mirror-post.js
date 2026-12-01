@@ -1,13 +1,14 @@
 import {createHash} from 'node:crypto';
+import {fitMirrorPreview} from './thread-mirror-preview.js';
 import {withImageWorker} from './image-worker-process.js';
 import {fitMirrorImage,mirrorImageFormat,mirrorImageInputLimit} from './thread-mirror-image.js';
 import {MessageFlags} from 'discord.js';
 import {BoundedBytes} from './bounded-bytes.js';
 import {ServerNetworkError} from './server-network-store.js';
-import {MIRROR_UPLOAD_LIMIT,postLimits,imageLimits} from './thread-mirror-limits.js';
+import {MIRROR_UPLOAD_LIMIT,postLimits,imageLimits,imageDiagnosis} from './thread-mirror-limits.js';
 export {MIRROR_UPLOAD_LIMIT};
 export class MirrorMediaLimitError extends ServerNetworkError {
- constructor(kind,message,amount){super(postLimits[kind]??imageLimits[kind]);this.kind=kind;this.post=message?.id;this.channel=message?.channelId;this.amount=amount;}
+ constructor(kind,message,amount,diagnosis){super(postLimits[kind]??imageLimits[kind]);this.kind=kind;this.post=message?.id;this.channel=message?.channelId;this.amount=amount;this.diagnosis=diagnosis;}
 }
 const values=x=>[...(x?.values?.()??[])];
 const localUrl=(url,message)=>{const a=values(message.attachments).find(a=>[a.url,a.proxyURL].some(x=>x&&String(x).split('?')[0]===String(url).split('?')[0]));return a?`attachment://${a.name}`:url;};
@@ -26,7 +27,7 @@ export async function readMirrorAttachment(url,{fetcher=fetch,max=MIRROR_UPLOAD_
  let u;try{u=new URL(url);}catch{throw new ServerNetworkError('添付ファイルのDiscord URLを確認してください。');}
  if(u.protocol!=='https:'||!['cdn.discordapp.com','media.discordapp.net'].includes(u.hostname)||u.port||u.username||u.password||u.hash||u.href.length>4096||!/^\/attachments\/\d{17,20}\/\d{17,20}\/[^/]+$/.test(u.pathname)||/\.(?:\.|%2e)(?:\/|$)/i.test(u.pathname))throw new ServerNetworkError('添付ファイルのDiscord URLを確認してください。');
  const collector=new BoundedBytes(max),timeout=AbortSignal.timeout(15000);let reader;
- try{const response=await fetcher(u,{redirect:'error',signal:signal?AbortSignal.any([signal,timeout]):timeout});if(!response.ok||!response.body)throw new ServerNetworkError('添付ファイルを取得できません。元の投稿を確認してください。');const declared=response.headers.get('content-length');if(declared&&(!/^\d+$/.test(declared)||Number(declared)>max)){await response.body.cancel().catch(()=>{});throw new MirrorMediaLimitError('fileSize');}reader=response.body.getReader();for(;;){const {value,done}=await reader.read();if(done)break;if(value.byteLength>max-collector.length)throw new MirrorMediaLimitError('fileSize');collector.append(value);}if(declared&&collector.length!==Number(declared))throw new ServerNetworkError('添付ファイルの受信が完了していません。');return collector.finish();}catch(e){if(e instanceof ServerNetworkError)throw e;throw new ServerNetworkError('添付ファイルを取得できません。通信と元の投稿を確認してください。');}finally{collector.dispose();if(reader){await reader.cancel().catch(()=>{});reader.releaseLock();}}
+ try{const response=await fetcher(u,{redirect:'error',signal:signal?AbortSignal.any([signal,timeout]):timeout});if(!response.ok||!response.body){await response.body?.cancel().catch(()=>{});throw new ServerNetworkError('添付ファイルを取得できません。元の投稿を確認してください。');}const declared=response.headers.get('content-length');if(declared&&(!/^\d+$/.test(declared)||Number(declared)>max)){await response.body.cancel().catch(()=>{});throw new MirrorMediaLimitError('fileSize');}reader=response.body.getReader();for(;;){const {value,done}=await reader.read();if(done)break;if(value.byteLength>max-collector.length)throw new MirrorMediaLimitError('fileSize');collector.append(value);}if(declared&&collector.length!==Number(declared))throw new ServerNetworkError('添付ファイルの受信が完了していません。');return collector.finish();}catch(e){if(e instanceof ServerNetworkError)throw e;throw new ServerNetworkError('添付ファイルを取得できません。通信と元の投稿を確認してください。');}finally{collector.dispose();if(reader){await reader.cancel().catch(()=>{});reader.releaseLock();}}
 }
 async function readOriginal(file,message,read,signal){
  signal?.throwIfAborted();
@@ -39,7 +40,7 @@ async function readOriginal(file,message,read,signal){
 const upload=(file,bytes)=>({attachment:bytes,name:file.name,description:file.description??undefined});
 
 function fitAttachments(attachments,message,max,total,read,fitImage,signal){
- const items=attachments.map(file=>({file,format:mirrorImageFormat(file),bytes:null}));
+ const items=attachments.map((file,i)=>({file,index:i+1,format:mirrorImageFormat(file),bytes:null}));
  let images=items.filter(item=>item.format&&item.file.size).sort((a,b)=>a.file.size-b.file.size);
  let reserved=total-images.reduce((n,item)=>n+item.file.size,0);
  if(reserved>=max)throw new MirrorMediaLimitError('bytes',message,total);
@@ -49,6 +50,18 @@ function fitAttachments(attachments,message,max,total,read,fitImage,signal){
   try{return await readOriginal(file,message,read,signal);}
   catch(e){signal?.throwIfAborted();if(e instanceof MirrorMediaLimitError)throw e;throw new MirrorMediaLimitError('imageRead',message,total);}
  };
+ async function fit(item,original,budget){
+  if(budget<1)return null;
+  if(!item.preview){
+   item.reason='budget';
+   const encoded=await fitImage(original,item.format,budget,signal,reason=>{item.reason=reason;});
+   if(encoded)return encoded;
+  }
+  if(!['geometry','decode','engine','timeout','budget'].includes(item.reason))return null;
+  const preview=await fitMirrorPreview({file:item.file,format:item.format,original,budget,read,signal});
+  if(preview)item.preview=true;
+  return preview;
+ }
  return withImageWorker(async()=>{
   // Give smaller originals their full size. Each subsequent image can use bytes the earlier ones saved.
   // If a format cannot be re-encoded (e.g. APNG), reserve its original and redistribute the budget.
@@ -59,10 +72,10 @@ function fitAttachments(attachments,message,max,total,read,fitImage,signal){
     if(file.size<=budget){item.bytes=null;left-=file.size;continue;}
     if(!item.bytes||item.bytes.length>budget||item.budget<budget){
      const original=await fetchFile(file);
-     const fitted=budget>0?await fitImage(original,item.format,budget,signal):null;
+     const fitted=await fit(item,original,budget);
      if(!Buffer.isBuffer(fitted)||!fitted.length||fitted.length>budget){
       reserved+=file.size;
-      if(reserved>=max)throw new MirrorMediaLimitError('imageFit',message,total);
+      if(reserved>=max)throw new MirrorMediaLimitError('imageFit',message,total,imageDiagnosis(item.reason??'budget',item.format,item.index,file));
       item.bytes=original;unconvertible=item;break;
      }
      item.bytes=fitted;item.budget=budget;
@@ -81,7 +94,7 @@ function fitAttachments(attachments,message,max,total,read,fitImage,signal){
    let original;
    try{original=await fetchFile(item.file);}
    catch(e){if(e.kind==='imageRead')continue;throw e;} // The first encoding already fits.
-   const better=restore?original:await fitImage(original,item.format,budget,signal);
+   const better=restore?original:await fit(item,original,budget);
    if(Buffer.isBuffer(better)&&better.length&&better.length<=budget){
     spare+=item.bytes.length-better.length;item.bytes=better;
    }

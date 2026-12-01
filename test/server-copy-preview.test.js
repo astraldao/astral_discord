@@ -27,3 +27,15 @@ test('preview retry remains explicit and cannot be forged from an ordinary home 
 test('initial network lookup errors use safe phases and open catches and reports them without escaping to raw admin errors',async()=>{const f=await fixture();f.client.guilds.fetch=async()=>{throw discord(10004);};const open=i();await f.ui.open(open);assert.match(body(open.result),/main-guild.*DISCORD_10004/s);assert.doesNotMatch(body(open.result),/PRIVATE_SENTINEL/);assert.deepEqual(f.diagnostics.at(-1),{stage:'open',phase:'main-guild',code:'DISCORD_10004'});});
 test('authority reports the failing server or member step without leaking SDK response text',async()=>{const {a,b}=pair(),client={guilds:{fetch:async id=>id===G?a.g:b.g}};b.g.members.fetch=async()=>{throw discord(10007);};await assert.rejects(networkAuthority(client,G,S,U),e=>e.phase==='sub-member'&&!e.message.includes('PRIVATE_SENTINEL'));});
 test('unknown acknowledgement or modal responses are diagnosed without a duplicate first reply',async()=>{for(const mode of ['open','ack','modal']){const f=await fixture(),event=mode==='open'?i():f.click('action',[mode==='modal'?'link':'copy']);const fail=async()=>{throw Object.assign(new Error(privateText),{code:'ECONNRESET'});};if(mode==='modal')event.showModal=fail;else event.deferUpdate=fail;event.reply=()=>assert.fail('unknown first response must not be resent');event.editReply=()=>assert.fail('no confirmed acknowledgement');if(mode==='open')await f.ui.open(event);else await f.ui.handle(event);assert.equal(f.diagnostics.at(-1).code,'ECONNRESET');assert.equal(f.writes(),0);assert.doesNotMatch(JSON.stringify(f.diagnostics),/PRIVATE_SENTINEL/);}});
+
+test('network panel logs distinguish expired sessions, stale controls and in-flight actions from media failures',async()=>{
+ for(const [mode,code] of [['expired','SCREEN_EXPIRED'],['stale','SCREEN_CHANGED'],['busy','OPERATION_BUSY']]){
+  const f=await fixture(),event=f.click('refresh');
+  if(mode==='expired')f.s.expires=0;
+  if(mode==='stale')f.s.turn++;
+  if(mode==='busy')f.s.busy=true;
+  await f.ui.handle(event);
+  assert.deepEqual(f.diagnostics.at(-1),{stage:'interaction',phase:'validation',code});
+  assert.equal(f.writes(),0);
+ }
+});
