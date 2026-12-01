@@ -20,10 +20,10 @@ export async function inspectMirror(source,target,sourceId,targetId){
  return {source:a,target:b,tags};
 }
 export function createThreadMirror({client,store,authority,activity=()=>()=>{},enabled=()=>true,readAttachment}){
- const primary=store.get().primary,tails=new Map(),pending=new Map(),overflow=new Map(),scheduled=new Map();let closed=false;
+ const primary=store.primary,tails=new Map(),pending=new Map(),overflow=new Map(),scheduled=new Map();let closed=false;
  const shutdown=new AbortController();
  const freeze=()=>{closed=true;shutdown.abort();};
- const get=id=>store.get().links.find(l=>l.id===id);
+ const get=store.mirrorLinkReader();
  const pause=(id,code,limit,rev)=>store.update(d=>{
   const l=d.links.find(l=>l.id===id);
   if(!l||rev!==undefined&&(l.state!=='active'||l.revision!==rev))return;
@@ -36,7 +36,7 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   const pair=await inspectMirror(source,target,l.source,l.target);
   return {l:active(id,rev),...pair};
  };
- const modify=(id,fn,check=()=>{})=>store.update(d=>{const l=d.links.find(l=>l.id===id);if(!l)throw new ServerNetworkError('同期設定がありません。');fn(l);},check);
+ const modify=(id,fn,check=()=>{})=>store.update(d=>{const l=d.links.find(l=>l.id===id);if(!l)throw new ServerNetworkError('同期設定がありません。');fn(l);},check,{snapshot:false});
  const prepare=message=>prepareMirrorPost(message,{read:readAttachment,signal:shutdown.signal});
  const readable=async(thread,owner)=>{const [actor,bot]=await Promise.all([thread.guild.members.fetch({user:owner,force:true}),thread.guild.members.fetchMe({force:true})]);if(!thread.permissionsFor(actor)?.has([P.ViewChannel,P.ReadMessageHistory])||!thread.permissionsFor(bot)?.has([P.ViewChannel,P.ReadMessageHistory]))throw new ServerNetworkError('元スレッドを閲覧できません。');};
  async function write(id,rev,kind,source,operation,record=()=>{},verify=()=>{},digest,intentFields){
@@ -82,7 +82,7 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   let fresh;try{fresh=await originalMessage(thread,message.id);}catch(e){if(e.code!==10008)throw e;if(l.messages[message.id])await upsert(id,rev,message,true);return;}if(fresh.system)return;
   // Check current source read permissions for every publication, not only at link time.
   await readable(thread,l.owner);
-  const extra=!l.messages[fresh.id]?1:0,starter=!l.threads[thread.id]&&[C.GuildForum,C.GuildMedia].includes(target.type)&&fresh.id!==thread.id?1:0;if(Object.keys(l.messages).length+extra+starter>2000)throw new MirrorLinkLimitError('messages');
+  const extra=!l.messages[fresh.id]?1:0,starter=!l.threads[thread.id]&&[C.GuildForum,C.GuildMedia].includes(target.type)&&fresh.id!==thread.id?1:0;if((extra||starter)&&Object.keys(l.messages).length+extra+starter>2000)throw new MirrorLinkLimitError('messages');
   const dest=await ensureThread(id,rev,thread);l=get(id);
   const known=l.messages[fresh.id];if(!known&&Object.keys(l.messages).length>=2000)throw new MirrorLinkLimitError('messages');
   const digest=mirrorPostHash(fresh);if(known)await ownMessage(dest,known);
@@ -184,10 +184,10 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
  }
  function forMessages(messages,remove){
   if(closed||!enabled()||!messages.some(m=>m.guildId===primary))return Promise.resolve();
-  const d=store.get(),jobs=[];
-  for(const l of d.links){
+  const jobs=[];
+  for(const l of store.mirrorRoutes()){
    if(l.state!=='active')continue;
-   const items=messages.filter(m=>m.guildId===d.primary&&(m.channel?.parentId===l.source||Object.hasOwn(l.threads,m.channelId)||Object.hasOwn(l.held??{},m.channelId)||m.channelId===l.source&&(Object.hasOwn(l.threads,m.id)||Object.hasOwn(l.held??{},m.id))));
+   const items=messages.filter(m=>m.guildId===primary&&(m.channel?.parentId===l.source||l.tracksThread(m.channelId)||m.channelId===l.source&&l.tracksThread(m.id)));
    if(!items.length)continue;
    jobs.push(enqueue(l,async rev=>{
     for(const m of items){
@@ -202,9 +202,10 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
  return {get busy(){return [...pending.values()].some(n=>n>0);},
   checking(id){const link=get(id);return link?.state==='active'&&scheduled.has(`${id}/${link.revision}/catchup`);},freeze,async close(){freeze();await Promise.all([...tails.values(),...overflow.values()]);},
   message:m=>forMessages([m],false),remove:m=>forMessages([m],true),removeBulk:messages=>forMessages([...messages.values()],true),
-  channelDelete:c=>Promise.all(store.get().links.filter(l=>c.id===l.source||c.id===l.target).map(l=>pause(l.id,'SOURCE_MISSING'))),
+  channelDelete:c=>Promise.all(store.mirrorRoutes().filter(l=>c.id===l.source||c.id===l.target).map(l=>pause(l.id,'SOURCE_MISSING'))),
   thread(t,remove=false){
-   const d=store.get();return Promise.all(d.links.filter(l=>t.guildId===d.primary&&t.parentId===l.source).map(l=>enqueue(l,async rev=>{
+   if(t.guildId!==primary)return Promise.resolve();
+   return Promise.all(store.mirrorRoutes().filter(l=>t.parentId===l.source).map(l=>enqueue(l,async rev=>{
     if(remove){await metadata(l.id,rev,t,true);await forgetHeld(l.id,rev,t.id);}
     else await processItem(l.id,rev,t.id,undefined,()=>metadata(l.id,rev,t));
    },remove?undefined:`thread/${t.id}`)));

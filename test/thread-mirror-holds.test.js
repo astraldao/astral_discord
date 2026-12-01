@@ -183,3 +183,38 @@ test('repeated refreshes share a pending queue slot, including an edit arriving 
  release.resolve();await Promise.all([first,...repeated]);
  assert.equal(f.link().state,'active');assert.deepEqual(contents(dest(f)),['先頭','edited during send']);
 });
+
+test('unrelated gateway events skip synchronization records and Discord lookups',async t=>{
+ const f=await mirrorFixture(),authority=t.mock.fn(f.authority),mirror=createThreadMirror({...f,authority});
+ const clone=t.mock.method(globalThis,'structuredClone'),m={id:M,guildId:G,channelId:R};
+ await mirror.message(m);await mirror.remove(m);await mirror.removeBulk(map([m]));
+ await mirror.thread({id:M,guildId:G,parentId:R});await mirror.channelDelete({id:R});
+ assert.equal(clone.mock.callCount(),0);assert.equal(authority.mock.callCount(),0);
+ await mirror.close();
+});
+
+test('mirror reads follow committed record identities across failed writes, saves and reloads',async t=>{
+ const f=await mirrorFixture(),dir=await mkdtemp(join(tmpdir(),'mirror-reads-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const store=new ServerNetworkStore(join(dir,'network.json'),G),read=store.mirrorLinkReader(),otherRead=store.mirrorLinkReader();
+ await store.update(d=>Object.assign(d,f.store.get()));
+ const before=read(f.id);assert.equal(read(f.id),before);
+ otherRead(f.id).threads[T]=M;assert.equal(before.threads[T],undefined);
+ const [route]=store.mirrorRoutes();assert.equal(route.tracksThread(T),false);
+ let checks=0;
+ await assert.rejects(store.update(d=>{d.links[0].threads[T]=M;},()=>{if(++checks===2)throw new ServerNetworkError('取消');}),/取消/);
+ assert.equal(read(f.id),before);assert.equal(store.mirrorRoutes()[0].tracksThread(T),false);
+ const saved=await store.update(d=>{d.links[0].threads[T]=M;});
+ saved.links[0].threads[T]=R;
+ assert.equal(read(f.id).threads[T],M);assert.equal(store.mirrorRoutes()[0].tracksThread(T),true);
+ const second=read(f.id);await store.load();assert.notEqual(read(f.id),second);assert.equal(read(f.id).threads[T],M);
+ await store.update(d=>{d.links=[];});assert.equal(read(f.id),undefined);
+});
+
+test('a mirrored reply only clones the full network for its two durable writes',async t=>{
+ const f=await mirrorFixture(),mirror=createThreadMirror(f);await mirror.thread(f.thread);
+ const writes=t.mock.method(f.store,'update'),clone=t.mock.method(globalThis,'structuredClone');await mirror.message(f.message);
+ const full=clone.mock.calls.filter(c=>Array.isArray(c.arguments[0]?.links));
+ assert.equal(writes.mock.callCount(),2);assert.ok(full.length<=2);assert.ok(dest(f).messages.cache.has(f.link().messages[M]));
+ assert.equal(f.link().operation,null);await mirror.close();
+});

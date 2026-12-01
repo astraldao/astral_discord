@@ -29,7 +29,45 @@ export function validateNetwork(d){
 export class ServerNetworkStore {
  constructor(path,primary){this.path=path;this.value=validateNetwork({version:1,primary,sub:null,links:[],copies:[]});this.tail=Promise.resolve();}
  get(){return structuredClone(this.value);}
+ get primary(){return this.value.primary;}
+ get sub(){return this.value.sub;}
+ mirrorRoutes(){
+  return this.value.links.map(({id,source,target,state,revision,threads,held})=>({
+   id,source,target,state,revision,tracksThread:threadId=>Object.hasOwn(threads,threadId)||!!held&&Object.hasOwn(held,threadId),
+  }));
+ }
+ // Each mirror owns its read copies. A successful save or load replaces the record used as the key.
+ mirrorLinkReader(){
+  const snapshots=new WeakMap();
+  return id=>{
+   const link=this.value.links.find(l=>l.id===id);
+   if(!link)return;
+   if(!snapshots.has(link))snapshots.set(link,structuredClone(link));
+   return snapshots.get(link);
+  };
+ }
  async load(){try{const d=validateNetwork(JSON.parse(await readFile(this.path,'utf8')));if(d.primary!==this.value.primary)throw new ServerNetworkError('GUILD_IDと連携元が一致しません。設定を確認してください。');this.value=d;}catch(e){if(e.code!=='ENOENT')throw e;}return this;}
- update(change,check=()=>{}){const run=this.tail.then(async()=>{await check();const d=this.get();await change(d);validateNetwork(d);const temp=`${this.path}.${randomUUID()}.tmp`;try{if(this.path){await mkdir(dirname(this.path),{recursive:true,mode:0o700});await writeFile(temp,JSON.stringify(d)+'\n',{mode:0o600,flag:'wx'});}await check();if(this.path)await rename(temp,this.path);this.value=d;return this.get();}catch(e){if(e instanceof ServerNetworkError)throw e;throw new ServerNetworkError('連携状態を保存できませんでした。処理を止め、Discord側の結果を確認してください。');}finally{if(this.path)await unlink(temp).catch(()=>{});}});this.tail=run.catch(()=>{});return run;}
+ update(change,check=()=>{},{snapshot=true}={}){
+  const run=this.tail.then(async()=>{
+   await check();
+   const draft=this.get();
+   await change(draft);validateNetwork(draft);
+   const temp=`${this.path}.${randomUUID()}.tmp`;
+   try{
+    if(this.path){
+     await mkdir(dirname(this.path),{recursive:true,mode:0o700});
+     await writeFile(temp,JSON.stringify(draft)+'\n',{mode:0o600,flag:'wx'});
+    }
+    await check();
+    if(this.path)await rename(temp,this.path);
+    this.value=draft;
+    if(snapshot)return this.get();
+   }catch(error){
+    if(error instanceof ServerNetworkError)throw error;
+    throw new ServerNetworkError('連携状態を保存できませんでした。処理を止め、Discord側の結果を確認してください。');
+   }finally{if(this.path)await unlink(temp).catch(()=>{});}
+  });
+  this.tail=run.catch(()=>{});return run;
+ }
  async recover(){return this.update(d=>{for(const l of d.links){updateImageIssues(l);if(l.operation||l.state==='active'){l.state=l.operation?'paused':'active';l.code=l.operation?'API_UNKNOWN':'RESTART';l.revision++;}}for(const c of d.copies)if(c.state==='copying'){c.state=c.operation?'uncertain':'stopped';c.code=c.operation?'API_UNKNOWN':'RESTART';}});}
 }

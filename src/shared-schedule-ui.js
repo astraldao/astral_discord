@@ -27,9 +27,14 @@ export async function sharedScheduleMessage(channel,bot,publication){
 export function createSharedScheduleController({guild,store,openCalendar,now=()=>Date.now(),access=i=>sharedScheduleAccess(guild,i)}={}){
   const sessions=new GameSessions(now),scans=new Map();
   const get=(id,i)=>{const s=sessions.get(id,i.user.id);if(s.channelId!==i.channelId)throw failure('元のチャンネルから操作してください。');return s;};
-  const current=s=>s.publications.flatMap(id=>{
-    try{const p=store.publication(id);if(p.status!=='ready'||p.channelId!==s.channelId)return [];const c=store.metadata().find(c=>c.id===p.calendarId);return c?[{...p,title:c.title,count:c.count}]:[];}catch{return [];}
-  });
+  const current=s=>{
+    if(!s.publications.length)return [];
+    const available=new Map();
+    for(const c of store.metadata())for(const p of c.publications){
+      if(p.status==='ready'&&p.channelId===s.channelId)available.set(p.id,{...p,calendarId:c.id,title:c.title,count:c.count});
+    }
+    return s.publications.flatMap(id=>available.has(id)?[available.get(id)]:[]);
+  };
   function screen(s,note=''){
     const all=current(s),count=Math.max(1,Math.ceil(all.length/10));s.page=Math.max(0,Math.min(count-1,s.page));const items=all.slice(s.page*10,(s.page+1)*10);
     return {...payload('📅  このチャンネルの予定表',`${note?`${note}\n\n`:''}${all.length?`共有予定表 **${all.length}件**。選ぶとカレンダーを開けます。`:'確認できる共有予定表がありません。管理者が /admin → 予定表 → 予定表を選択 → 共有・投稿 から、このチャンネルに共有してください。'}\n\nこのチャンネルで確認できる投稿だけを表示します。共有の設定は /admin → 予定表 → 共有・投稿 から行います。${count>1?`\n${s.page+1}/${count}ページ`:''}`,{components:[

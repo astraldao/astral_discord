@@ -57,10 +57,22 @@ function validate(d){
 export class ScheduleStore {
   constructor(path=null){this.path=path;this.data={version:1,calendars:[]};this.tail=Promise.resolve();}
   async load(){if(!this.path)return this;try{if((await stat(this.path)).size>LIMIT)throw new ScheduleError('予定表データが容量上限を超えています。');this.data=validate(JSON.parse(await readFile(this.path,'utf8')));}catch(e){if(e.code!=='ENOENT')throw e;}return this;}
-  metadata(){return this.data.calendars.map(c=>({id:c.id,title:c.title,revision:c.revision,count:c.events.length,publications:structuredClone(c.publications)}));}
-  calendar(id){const c=this.data.calendars.find(c=>c.id===id);if(!c)throw new ScheduleError('予定表が見つかりません。');return structuredClone(c);}
+  #findCalendar(id){const c=this.data.calendars.find(c=>c.id===id);if(!c)throw new ScheduleError('予定表が見つかりません。');return c;}
+  metadata(id){const calendars=id===undefined?this.data.calendars:[this.#findCalendar(id)];return calendars.map(c=>({id:c.id,title:c.title,revision:c.revision,count:c.events.length,publications:structuredClone(c.publications)}));}
+  calendar(id){return structuredClone(this.#findCalendar(id));}
   publication(id){for(const c of this.data.calendars){const p=c.publications.find(p=>p.id===id);if(p)return {...structuredClone(p),calendarId:c.id};}throw new ScheduleError('この予定表の投稿は終了しています。');}
-  update(fn,check=()=>{}){const job=this.tail.then(async()=>{await check();const next=structuredClone(this.data),result=fn(next);validate(next);await this.save(next,check);this.data=next;try{this.changed?.();}catch{}return result;});this.tail=job.catch(()=>{});return job;}
+  #enqueue(work){const job=this.tail.then(work);this.tail=job.catch(()=>{});return job;}
+  async #commit(fn,check=()=>{},calendarId){
+    await check();
+    const affected=new Set();
+    if(calendarId!==undefined)affected.add(calendarId);
+    const next=structuredClone(this.data),result=fn(next,id=>affected.add(id));
+    validate(next);await this.save(next,check);this.data=next;
+    // Unscoped bulk writes still request a full refresh.
+    try{this.changed?.(affected.size?[...affected]:undefined);}catch{}
+    return result;
+  }
+  update(fn,check,calendarId){return this.#enqueue(()=>this.#commit(fn,check,calendarId));}
   async save(data,check=()=>{}){
     if(!this.path){await check();return;}
     const raw=JSON.stringify(data);if(Buffer.byteLength(raw)>LIMIT)throw new ScheduleError('予定表は2MiBまでです。');
@@ -73,13 +85,13 @@ export class ScheduleStore {
       await io(rename(temp,this.path));
     }finally{await unlink(temp).catch(()=>{});}
   }
-  create(title,check){title=String(title).normalize('NFKC').trim();return this.update(d=>{const c={id:randomUUID(),title,revision:0,events:[],publications:[]};d.calendars.push(c);return c.id;},check);}
-  rename(id,title,revision,check){title=String(title).normalize('NFKC').trim();return this.update(d=>{const c=d.calendars.find(c=>c.id===id);if(!c||c.revision!==revision)throw new ScheduleError('予定表が変更されました。開き直してください。');c.title=title;c.revision++;},check);}
-  putEvent(calendarId,eventId,input,revision,check){const event=scheduleEvent(input);return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c)throw new ScheduleError('予定表が見つかりません。');let e=eventId?c.events.find(e=>e.id===eventId):null;if(eventId&&(!e||e.revision!==revision))throw new ScheduleError('予定が変更されました。開き直して編集してください。');const before=e?eventSnapshot(e):null;if(!e){e={id:randomUUID(),revision:0};c.events.push(e);}else e.revision++;delete e.endDate;Object.assign(e,event);c.revision++;if(before)recordScheduleChange(d,c,'edit',[before],[e]);return e.id;},check);}
+  create(title,check){title=String(title).normalize('NFKC').trim();return this.update((d,markCalendar)=>{const c={id:randomUUID(),title,revision:0,events:[],publications:[]};d.calendars.push(c);markCalendar(c.id);return c.id;},check);}
+  rename(id,title,revision,check){title=String(title).normalize('NFKC').trim();return this.update(d=>{const c=d.calendars.find(c=>c.id===id);if(!c||c.revision!==revision)throw new ScheduleError('予定表が変更されました。開き直してください。');c.title=title;c.revision++;},check,id);}
+  putEvent(calendarId,eventId,input,revision,check){const event=scheduleEvent(input);return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c)throw new ScheduleError('予定表が見つかりません。');let e=eventId?c.events.find(e=>e.id===eventId):null;if(eventId&&(!e||e.revision!==revision))throw new ScheduleError('予定が変更されました。開き直して編集してください。');const before=e?eventSnapshot(e):null;if(!e){e={id:randomUUID(),revision:0};c.events.push(e);}else e.revision++;delete e.endDate;Object.assign(e,event);c.revision++;if(before)recordScheduleChange(d,c,'edit',[before],[e]);return e.id;},check,calendarId);}
   putEvents(calendarId,inputs,calendarRevision,check){
     if(!Array.isArray(inputs)||inputs.length<1||inputs.length>26)throw new ScheduleError('一括登録は1〜26件で指定してください。');
     const events=inputs.map(scheduleEvent);
-    return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c||c.revision!==calendarRevision)throw new ScheduleError('予定表が変更されました。内容を確認し直してください。');if(c.events.length+events.length>200||d.calendars.reduce((n,c)=>n+c.events.length,0)+events.length>1000)throw new ScheduleError('予定の保存件数が上限を超えています。');const added=events.map(event=>({id:randomUUID(),revision:0,...event}));c.events.push(...added);c.revision++;return added.map(event=>event.id);},check);
+    return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c||c.revision!==calendarRevision)throw new ScheduleError('予定表が変更されました。内容を確認し直してください。');if(c.events.length+events.length>200||d.calendars.reduce((n,c)=>n+c.events.length,0)+events.length>1000)throw new ScheduleError('予定の保存件数が上限を超えています。');const added=events.map(event=>({id:randomUUID(),revision:0,...event}));c.events.push(...added);c.revision++;return added.map(event=>event.id);},check,calendarId);
   }
   importEvents(calendarId,inputs,calendarRevision,check){
     const events=importCandidates(inputs);
@@ -89,30 +101,40 @@ export class ScheduleStore {
       if(c.events.length+plan.events.length>200||d.calendars.reduce((n,c)=>n+c.events.length,0)+plan.events.length>1000)throw new ScheduleError('予定の保存件数が上限を超えています。');
       const added=plan.events.map(event=>({id:randomUUID(),revision:0,...event}));c.events.push(...added);c.revision++;
       return {ids:added.map(e=>e.id),added:added.length,duplicates:plan.duplicates};
-    },check);
+    },check,calendarId);
   }
   setEventColor(calendarId,eventId,color,revision,check){
-    color=scheduleColor(color);return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId),e=c?.events.find(e=>e.id===eventId);if(!e||e.revision!==revision)throw new ScheduleError('予定が変更されました。詳細を開き直してください。');const before=eventSnapshot(e);if(color)e.color=color;else delete e.color;e.revision++;c.revision++;recordScheduleChange(d,c,'color',[before],[e]);},check);
+    color=scheduleColor(color);return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId),e=c?.events.find(e=>e.id===eventId);if(!e||e.revision!==revision)throw new ScheduleError('予定が変更されました。詳細を開き直してください。');const before=eventSnapshot(e);if(color)e.color=color;else delete e.color;e.revision++;c.revision++;recordScheduleChange(d,c,'color',[before],[e]);},check,calendarId);
   }
-  removeEvent(calendarId,eventId,revision,check){return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId),e=c?.events.find(e=>e.id===eventId);if(!e||e.revision!==revision)throw new ScheduleError('予定が変更されました。開き直してください。');c.events=c.events.filter(e=>e.id!==eventId);c.revision++;recordScheduleChange(d,c,'delete',[e],[]);},check);}
+  removeEvent(calendarId,eventId,revision,check){return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId),e=c?.events.find(e=>e.id===eventId);if(!e||e.revision!==revision)throw new ScheduleError('予定が変更されました。開き直してください。');c.events=c.events.filter(e=>e.id!==eventId);c.revision++;recordScheduleChange(d,c,'delete',[e],[]);},check,calendarId);}
   shiftEvents(calendarId,eventIds,days,revision,check){
     const ids=Array.isArray(eventIds)?[...eventIds]:eventIds;
-    return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c||c.revision!==revision)throw new ScheduleError('予定表が変更されました。移動のプレビューを確認し直してください。');const plan=scheduleShift(c,ids,days);for(const {after} of plan.changes)Object.assign(c.events.find(e=>e.id===after.id),after,{revision:after.revision+1});c.revision++;recordScheduleChange(d,c,'shift',plan.changes.map(v=>v.before),plan.changes.map(v=>c.events.find(e=>e.id===v.after.id)));return plan.changes.map(v=>v.after.id);},check);
+    return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c||c.revision!==revision)throw new ScheduleError('予定表が変更されました。移動のプレビューを確認し直してください。');const plan=scheduleShift(c,ids,days);for(const {after} of plan.changes)Object.assign(c.events.find(e=>e.id===after.id),after,{revision:after.revision+1});c.revision++;recordScheduleChange(d,c,'shift',plan.changes.map(v=>v.before),plan.changes.map(v=>c.events.find(e=>e.id===v.after.id)));return plan.changes.map(v=>v.after.id);},check,calendarId);
   }
   restoreHistory(calendarId,historyId,revision,check){
-    return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c||c.revision!==revision)throw new ScheduleError('予定表が変更されました。復元の確認を開き直してください。');const plan=scheduleRestoration(c,historyId),before=plan.entry.before;for(const e of plan.events){const index=c.events.findIndex(v=>v.id===e.id);if(index<0)c.events.push(e);else c.events[index]=e;}plan.entry.restored=true;c.revision++;recordScheduleChange(d,c,'restore',before,plan.events);return plan.events.map(e=>e.id);},check);
+    return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c||c.revision!==revision)throw new ScheduleError('予定表が変更されました。復元の確認を開き直してください。');const plan=scheduleRestoration(c,historyId),before=plan.entry.before;for(const e of plan.events){const index=c.events.findIndex(v=>v.id===e.id);if(index<0)c.events.push(e);else c.events[index]=e;}plan.entry.restored=true;c.revision++;recordScheduleChange(d,c,'restore',before,plan.events);return plan.events.map(e=>e.id);},check,calendarId);
   }
   clearHistory(calendarId,revision,historyKey,check){
-    return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c||c.revision!==revision||historyFingerprint(c)!==historyKey)throw new ScheduleError('履歴が変更されました。消去の確認を開き直してください。');delete c.history;c.revision++;},check);
+    return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c||c.revision!==revision||historyFingerprint(c)!==historyKey)throw new ScheduleError('履歴が変更されました。消去の確認を開き直してください。');delete c.history;c.revision++;},check,calendarId);
   }
-  reserve(calendarId,channelId,month,check,guildId){month=scheduleMonth(month);return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c)throw new ScheduleError('予定表が見つかりません。');if(c.publications.filter(p=>p.guildId===guildId).length>=5)throw new ScheduleError('このサーバーの共有投稿は予定表ごとに5件までです。');if(c.publications.some(p=>p.channelId===channelId&&p.month===month))throw new ScheduleError('このチャンネル・表示月は投稿済み、または送信結果の確認待ちです。「投稿を更新」か「投稿URLで復旧」を使ってください。');const p={id:randomUUID(),channelId,month,status:'pending',messageId:null,...(guildId?{guildId}:{})};c.publications.push(p);return p.id;},check);}
-  complete(id,messageId,check){return this.update(d=>{const p=d.calendars.flatMap(c=>c.publications).find(p=>p.id===id);if(!p||p.status!=='pending')throw new ScheduleError('この投稿は確認済みです。');p.messageId=messageId;p.status='ready';},check);}
-  changeMonth(id,month,revision,check){month=scheduleMonth(month);return this.update(d=>{const c=d.calendars.find(c=>c.publications.some(p=>p.id===id)),p=c?.publications.find(p=>p.id===id);if(!p||p.status!=='ready'||JSON.stringify({...p,calendarId:c.id})!==revision)throw new ScheduleError('投稿情報が変更されました。開き直してください。');if(c.publications.some(x=>x.id!==id&&x.channelId===p.channelId&&x.month===month))throw new ScheduleError('このチャンネルの表示月はすでに登録されています。');p.month=month;},check);}
-  cancelPending(id,revision,check){return this.update(d=>{const c=d.calendars.find(c=>c.publications.some(p=>p.id===id)),p=c?.publications.find(p=>p.id===id);if(!p||p.status!=='pending'||JSON.stringify({...p,calendarId:c.id})!==revision)throw new ScheduleError('投稿の状態が変わりました。開き直してください。');c.publications=c.publications.filter(p=>p.id!==id);},check);}
+  reserve(calendarId,channelId,month,check,guildId){month=scheduleMonth(month);return this.update(d=>{const c=d.calendars.find(c=>c.id===calendarId);if(!c)throw new ScheduleError('予定表が見つかりません。');if(c.publications.filter(p=>p.guildId===guildId).length>=5)throw new ScheduleError('このサーバーの共有投稿は予定表ごとに5件までです。');if(c.publications.some(p=>p.channelId===channelId&&p.month===month))throw new ScheduleError('このチャンネル・表示月は投稿済み、または送信結果の確認待ちです。「投稿を更新」か「投稿URLで復旧」を使ってください。');const p={id:randomUUID(),channelId,month,status:'pending',messageId:null,...(guildId?{guildId}:{})};c.publications.push(p);return p.id;},check,calendarId);}
+  complete(id,messageId,check){return this.update((d,markCalendar)=>{const c=d.calendars.find(c=>c.publications.some(p=>p.id===id)),p=c?.publications.find(p=>p.id===id);if(!p||p.status!=='pending')throw new ScheduleError('この投稿は確認済みです。');p.messageId=messageId;p.status='ready';markCalendar(c.id);},check);}
+  changeMonth(id,month,revision,check){month=scheduleMonth(month);return this.update((d,markCalendar)=>{const c=d.calendars.find(c=>c.publications.some(p=>p.id===id)),p=c?.publications.find(p=>p.id===id);if(!p||p.status!=='ready'||JSON.stringify({...p,calendarId:c.id})!==revision)throw new ScheduleError('投稿情報が変更されました。開き直してください。');if(c.publications.some(x=>x.id!==id&&x.channelId===p.channelId&&x.month===month))throw new ScheduleError('このチャンネルの表示月はすでに登録されています。');p.month=month;markCalendar(c.id);},check);}
+  cancelPending(id,revision,check){return this.update((d,markCalendar)=>{const c=d.calendars.find(c=>c.publications.some(p=>p.id===id)),p=c?.publications.find(p=>p.id===id);if(!p||p.status!=='pending'||JSON.stringify({...p,calendarId:c.id})!==revision)throw new ScheduleError('投稿の状態が変わりました。開き直してください。');c.publications=c.publications.filter(p=>p.id!==id);markCalendar(c.id);},check);}
   // Shared posts showing a past month move to the current month; future months stay until they arrive.
   // A post whose channel already shows the current month is left as is instead of failing the whole update.
-  followMonth(month,check){try{month=scheduleMonth(month);}catch(error){return Promise.reject(error);}const moves=d=>{const moved=[];for(const c of d.calendars)for(const p of c.publications)if(p.status==='ready'&&p.month<month&&!c.publications.some(x=>x!==p&&x.channelId===p.channelId&&x.month===month)){p.month=month;moved.push(p.id);}return moved;};
-    if(!moves(structuredClone(this.data)).length)return Promise.resolve([]);return this.update(moves,check);}
-  unpublish(id,revision,check){return this.update(d=>{const c=d.calendars.find(c=>c.publications.some(p=>p.id===id)),p=c?.publications.find(p=>p.id===id);if(!p||p.status!=='ready'||JSON.stringify({...p,calendarId:c.id})!==revision)throw new ScheduleError('共有の状態が変わりました。開き直してください。');c.publications=c.publications.filter(p=>p.id!==id);},check);}
+  followMonth(month,check){
+    try{month=scheduleMonth(month);}catch(error){return Promise.reject(error);}
+    const canMove=(p,publications)=>p.status==='ready'&&p.month<month&&!publications.some(other=>other.channelId===p.channelId&&other.month===month);
+    return this.#enqueue(()=>{
+      if(!this.data.calendars.some(c=>c.publications.some(p=>canMove(p,c.publications))))return [];
+      return this.#commit((d,markCalendar)=>{
+        const moved=[];
+        for(const c of d.calendars)for(const p of c.publications)if(canMove(p,c.publications)){p.month=month;moved.push(p.id);markCalendar(c.id);}
+        return moved;
+      },check);
+    });
+  }
+  unpublish(id,revision,check){return this.update((d,markCalendar)=>{const c=d.calendars.find(c=>c.publications.some(p=>p.id===id)),p=c?.publications.find(p=>p.id===id);if(!p||p.status!=='ready'||JSON.stringify({...p,calendarId:c.id})!==revision)throw new ScheduleError('共有の状態が変わりました。開き直してください。');c.publications=c.publications.filter(p=>p.id!==id);markCalendar(c.id);},check);}
 
 }

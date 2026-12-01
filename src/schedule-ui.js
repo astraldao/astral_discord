@@ -180,7 +180,22 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
   const channelFor=async id=>{const c=await guild.channels.fetch(id,{force:true}),me=await guild.members.fetchMe({force:true});if((c?.guildId??c?.guild?.id)!==guild.id||c?.type!==ChannelType.GuildText||!c.permissionsFor(me)?.has([P.ViewChannel,P.SendMessages,P.EmbedLinks,P.ReadMessageHistory,P.AttachFiles]))throw new ScheduleError('送信先とBotの閲覧・送信・埋め込み・履歴・ファイル添付権限を確認してください。');return c;};
   async function ack(i){if(i.deferred||i.replied)return;if(i.message?.flags?.has(MessageFlags.Ephemeral))await i.deferUpdate();else await i.deferReply({flags:MessageFlags.Ephemeral});}
   async function error(i,e){let admin=false;try{await access(i,true);admin=true;}catch{}const m={...payload('📅  予定表',safe(scheduleErrorMessage(e)).slice(0,700),{state:'error',components:[row(...(admin?[adminFeatureButton('open-schedule'),adminSectionButton('schedule')]:[]),menuHomeButton())]}),attachments:[]};if(i.deferred||i.replied)await i.editReply(m);else await i.reply({...m,flags:MessageFlags.Ephemeral});}
-  function refresh(calendarId){const job=refreshTail.then(async()=>{let updated=0,failed=0;const calendars=calendarId?[store.calendar(calendarId)]:store.metadata();for(const c of calendars)for(const publication of c.publications){if(publication.status!=='ready')continue;try{const channel=await channelFor(publication.channelId),message=await channel.messages.fetch(publication.messageId),p=store.publication(publication.id);if(message.author.id!==guild.members.me.id||!message.components.some(r=>r.components.some(b=>b.customId===`schedule:panel:${p.id}`)))throw new ScheduleError('投稿を確認できません。');await message.edit(schedulePanel(store.calendar(p.calendarId),p));updated++;}catch{failed++;}}return {updated,failed};});refreshTail=job.catch(()=>{});return job;}
+  function refresh(calendarId){
+    const job=refreshTail.then(async()=>{
+      let updated=0,failed=0;
+      for(const c of store.metadata(calendarId))for(const publication of c.publications){
+        if(publication.status!=='ready')continue;
+        try{
+          const channel=await channelFor(publication.channelId),message=await channel.messages.fetch(publication.messageId);
+          const p=store.publication(publication.id);
+          if(message.author.id!==guild.members.me.id||!message.components.some(r=>r.components.some(b=>b.customId===`schedule:panel:${p.id}`)))throw new ScheduleError('投稿を確認できません。');
+          await message.edit(schedulePanel(store.calendar(p.calendarId),p));updated++;
+        }catch{failed++;}
+      }
+      return {updated,failed};
+    });
+    refreshTail=job.catch(()=>{});return job;
+  }
   const refreshed=async id=>{const r=await (refreshShared?refreshShared(id):refresh(id));return r.failed?`予定は保存しました。投稿更新 ${r.updated}件・失敗 ${r.failed}件。「投稿を管理」から確認してください。`:r.updated?`✓ 保存して、投稿 ${r.updated}件も更新しました。`:'✓ 保存しました。';};
   function resumedScreen(s){
     let note='前の操作を再開しました。';

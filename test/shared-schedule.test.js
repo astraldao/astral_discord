@@ -71,9 +71,10 @@ test('concurrent users reuse one channel scan and sessions stay independent',asy
   const first=f.open('first');await started;const second=f.open('second');await new Promise(r=>setImmediate(r));release();const [a,b]=await Promise.all([first,second]);
   assert.equal(f.fetchCount(),1);assert.notEqual(a.s.id,b.s.id);assert.ok(controls(last(a.i)).some(c=>c.type===3));assert.ok(controls(last(b.i)).some(c=>c.type===3));
 });
-test('twenty calendars paginate within Discord limits and refresh removes vanished posts',async()=>{
-  const f=await fixture(),posts=[];for(let n=0;n<20;n++)posts.push(await f.calendar('共有予定表'+n));const {i,s}=await f.open();assert.equal(controls(last(i)).find(c=>c.type===3).options.length,10);
-  const next=f.click(s,'next');await f.directory.handle(next);assert.equal(s.page,1);const m=last(next);assert.ok(m.components.length<=5);assert.deepEqual(m.allowedMentions.parse,[]);assert.ok(controls(m).find(c=>c.type===3).options.every(c=>c.label.startsWith('共有予定表')));
+test('twenty calendars paginate within Discord limits and refresh removes vanished posts',async t=>{
+  const f=await fixture(),posts=[];for(let n=0;n<20;n++)posts.push(await f.calendar('共有予定表'+n));
+  const metadata=t.mock.method(f.store,'metadata');const {i,s}=await f.open();assert.ok(metadata.mock.callCount()<=2);assert.equal(controls(last(i)).find(c=>c.type===3).options.length,10);
+  const beforePage=metadata.mock.callCount(),next=f.click(s,'next');await f.directory.handle(next);assert.ok(metadata.mock.callCount()<=beforePage+1);assert.equal(s.page,1);const m=last(next);assert.ok(m.components.length<=5);assert.deepEqual(m.allowedMentions.parse,[]);assert.ok(controls(m).find(c=>c.type===3).options.every(c=>c.label.startsWith('共有予定表')));
   for(const p of posts)f.messages.delete(p.messageId);const refresh=f.click(s,'refresh');await f.directory.handle(refresh);assert.equal(s.page,0);assert.ok(!controls(last(refresh)).some(c=>c.type===3));assert.equal(f.opened.length,0);
 });
 

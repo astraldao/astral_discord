@@ -45,3 +45,64 @@ test('sharing hub counts only this server and keeps pending posts manageable',as
 test('dense publisher month stays within five rows and three buttons per row with sharing visible',async()=>{const f=await fixture();await f.main.putEvents(f.id,Array.from({length:16},(_,n)=>({...event,title:`予定${n}`})),0);const g=guild(S,D),controller=createScheduleController({guild:g.g,store:f.sub,access:async()=>{},now:()=>Date.parse('2026-10-28T12:00:00Z')}),i=interaction();await controller.openAdmin(i);const s=[...controller.sessions.sessions.values()][0],selected=click(s,'calendar',[f.id]);await controller.handle(selected);assert.equal(last(selected).components.length,5);for(const row of last(selected).components){const controls=row.toJSON().components;if(controls[0].type===2)assert.ok(controls.length<=3);}assert.equal(last(selected).components.flatMap(r=>r.toJSON().components).filter(c=>c.label==='共有・投稿').length,1);await f.hub.close();});
 test('viewer publication cannot expose sharing controls or invoke the sharing hub',async()=>{const f=await fixture(),g=guild(S,D),p=await f.sub.reserve(f.id,D,'2026-10'),message=await g.c.send({components:[{components:[{toJSON:()=>({custom_id:`schedule:panel:${p}`})}]}]});await f.sub.complete(p,message.id);const controller=createScheduleController({guild:g.g,store:f.sub,access:async()=>{}}),i=interaction();await controller.openShared(i,p);const s=[...controller.sessions.sessions.values()][0];assert.equal(s.scope,'viewer');assert.ok(!last(i).components.flatMap(r=>r.toJSON().components).some(c=>c.label==='共有・投稿'));const forged=click(s,'sharing');await controller.handle(forged);assert.notEqual(s.view,'sharing');assert.match(body(forged),/管理者専用/);assert.equal(g.messages.size,1);await f.hub.close();});
 test('sharing navigation does not bypass the original send preview and confirmation',async()=>{const f=await fixture(),g=guild(S,D),controller=createScheduleController({guild:g.g,store:f.sub,access:async()=>{}}),i=interaction();await controller.openAdmin(i);const s=[...controller.sessions.sessions.values()][0];await controller.handle(click(s,'calendar',[f.id]));await controller.handle(click(s,'sharing'));await controller.handle(click(s,'send'));assert.equal(g.messages.size,0);await controller.handle(click(s,'publish'));await controller.handle(click(s,'channel',[D]));assert.equal(g.messages.size,0);await controller.handle(click(s,'send'));assert.equal(g.messages.size,1);await f.hub.close();});
+
+test('editing one of five calendars edits only its two shared posts, and full refresh reaches all ten',async()=>{
+ const f=await fixture(),calendars=[f.id],servers=[];
+ for(let n=1;n<5;n++)calendars.push(await f.main.create('予定表'+n));
+ for(const [view,g]of [[f.main,guild(G,A)],[f.sub,guild(S,D)]]){
+  const messages=[];
+  for(const id of calendars){
+   const pub=await view.reserve(id,g.c.id,'2026-10');
+   const message=await g.c.send({components:[{components:[{toJSON:()=>({custom_id:'schedule:panel:'+pub})}]}]});
+   await view.complete(pub,message.id);messages.push(message);
+  }
+  servers.push({guild:g.g,view,messages});
+ }
+ await f.hub.refresh();
+ for(const s of servers)f.hub.register(s.guild.id,createScheduleController({guild:s.guild,store:s.view}).refresh);
+ await f.main.putEvent(f.id,null,event);
+ const result=await f.hub.refresh(f.id);
+ assert.deepEqual(result,{updated:2,failed:0});
+ for(const s of servers)assert.deepEqual(s.messages.map(m=>m.edits),[1,0,0,0,0]);
+ assert.deepEqual(await f.hub.refresh(),{updated:10,failed:0});
+ for(const s of servers)assert.deepEqual(s.messages.map(m=>m.edits),[2,1,1,1,1]);
+ await f.hub.close();
+});
+
+test('in-flight refreshes merge calendar requests and replay newer commits in either calendar',async()=>{
+ const f=await fixture(),other=await f.main.create('もう一つの予定表');await f.hub.refresh();
+ const started=Promise.withResolvers(),gate=Promise.withResolvers(),seen=[];
+ f.hub.register(S,async id=>{seen.push(id);if(seen.length===1){started.resolve();await gate.promise;}return {updated:1,failed:0};});
+ const run=f.hub.refresh(f.id);await started.promise;
+ assert.equal(f.hub.refresh(f.id),run);
+ await f.main.putEvent(other,null,event);await f.main.putEvent(f.id,null,event);
+ assert.equal(f.hub.refresh(other),run);gate.resolve();
+ assert.deepEqual(await run,{updated:3,failed:0});assert.deepEqual(seen,[f.id,other,f.id]);
+ await f.hub.close();
+});
+
+test('a full refresh requested during a targeted pass covers all pending calendars',async()=>{
+ const f=await fixture(),started=Promise.withResolvers(),gate=Promise.withResolvers(),seen=[];
+ f.hub.register(G,async id=>{seen.push(id);if(seen.length===1){started.resolve();await gate.promise;}return {updated:1,failed:0};});
+ const run=f.hub.refresh(f.id);await started.promise;await f.main.putEvent(f.id,null,event);
+ assert.equal(f.hub.refresh(),run);gate.resolve();await run;
+ assert.deepEqual(seen,[f.id,undefined]);await f.hub.close();
+});
+
+test('publication changes target their calendars and an unscoped bulk write refreshes all panels',async()=>{
+ const f=await fixture(),other=await f.main.create('別の予定表');
+ const posts=[];
+ for(const id of [f.id,other]){
+  const pub=await f.main.reserve(id,A,'2026-10');await f.main.complete(pub,A);posts.push(pub);
+ }
+ await f.hub.refresh();
+ const seen=[];
+ f.hub.register(G,async id=>{seen.push(id);return {updated:0,failed:0};});
+ await f.main.changeMonth(posts[0],'2026-09',JSON.stringify(f.main.publication(posts[0])));
+ await new Promise(r=>setImmediate(r));assert.deepEqual(seen.splice(0),[f.id]);
+ assert.deepEqual(await f.hub.followMonth('2026-12'),posts);
+ await new Promise(r=>setImmediate(r));assert.deepEqual(seen.splice(0),[f.id,other]);
+ await f.core.update(d=>{d.calendars[0].title='一括で変更';});
+ await new Promise(r=>setImmediate(r));assert.deepEqual(seen,[undefined]);
+ await f.hub.close();
+});

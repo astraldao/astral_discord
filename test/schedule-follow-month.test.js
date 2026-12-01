@@ -46,3 +46,14 @@ test('the current schedule month uses Japan time across the month boundary',()=>
   assert.equal(currentScheduleMonth(Date.parse('2026-10-31T15:00:00Z')),'2026-11');
   assert.equal(currentScheduleMonth(Date.parse('2026-12-31T15:00:00Z')),'2027-01');
 });
+
+test('month follow waits for queued confirmations and skips the duplicate without cloning or saving',async t=>{
+ const store=new ScheduleStore(),id=await store.create('月末の予定');
+ const pub=await store.reserve(id,A,'2026-10'),save=t.mock.method(store,'save'),clone=t.mock.method(globalThis,'structuredClone');
+ const confirmed=store.complete(pub,M1),first=store.followMonth('2026-11'),second=store.followMonth('2026-11');
+ await confirmed;assert.deepEqual(await first,[pub]);assert.deepEqual(await second,[]);
+ for(let i=0;i<5;i++)assert.deepEqual(await store.followMonth('2026-11'),[]);
+ assert.equal(save.mock.callCount(),2);
+ assert.ok(clone.mock.calls.filter(c=>Array.isArray(c.arguments[0]?.calendars)).length<=2);
+ assert.equal(store.publication(pub).month,'2026-11');
+});
