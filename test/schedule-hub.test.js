@@ -106,3 +106,64 @@ test('publication changes target their calendars and an unscoped bulk write refr
  await new Promise(r=>setImmediate(r));assert.deepEqual(seen,[undefined]);
  await f.hub.close();
 });
+
+async function sharedChannels(f,guildId,view,count){
+ const channels=new Map(),publications=[];
+ let combinedGuild;
+ for(let i=0;i<count;i++){
+  const channel=String(BigInt(guildId)+BigInt(i+1)),local=guild(guildId,channel);
+  combinedGuild??={...local.g,channels:{fetch:async id=>channels.get(id)}};
+  channels.set(channel,local.c);
+  const id=await view.reserve(f.id,channel,'2026-10');
+  const message=await local.c.send({components:[{components:[{toJSON:()=>({custom_id:'schedule:panel:'+id})}]}]});
+  await view.complete(id,message.id);publications.push({id,message});
+ }
+ return {guild:combinedGuild,store:view,publications};
+}
+
+test('ten authorized publications share one monthly render while keeping distinct controls and attachments',async t=>{
+ const f=await fixture();await f.main.putEvent(f.id,null,event);
+ const main=await sharedChannels(f,G,f.main,5),sub=await sharedChannels(f,S,f.sub,5);await f.hub.refresh();
+ const renders=[t.mock.method(f.main,'calendar'),t.mock.method(f.sub,'calendar')];
+ for(const s of [main,sub])f.hub.register(s.guild.id,createScheduleController(s).refresh);
+ assert.deepEqual(await f.hub.refresh(f.id),{updated:10,failed:0});
+ assert.equal(renders.reduce((n,m)=>n+m.mock.callCount(),0),1);
+ const attachments=[];
+ for(const {id,message}of [...main.publications,...sub.publications]){
+  const p=message.payload;
+  assert.equal(p.components[0].toJSON().components[0].custom_id,'schedule:panel:'+id);
+  assert.match(p.files[0].description,/同期する予定/);attachments.push(p.files[0]);
+ }
+ assert.equal(new Set(attachments).size,10);assert.equal(new Set(attachments.map(a=>a.attachment)).size,1);
+ const foreign=sub.publications[0].message,unlinked=sub.publications[1].message;
+ foreign.author={id:U};unlinked.components=[];
+ assert.deepEqual(await f.hub.refresh(f.id),{updated:8,failed:2});assert.equal(foreign.edits,1);assert.equal(unlinked.edits,1);
+ await f.hub.close();
+});
+
+test('an unversioned content edit between publication writes invalidates the monthly image and text',async()=>{
+ const f=await fixture();await f.main.putEvent(f.id,null,event);
+ const s=await sharedChannels(f,G,f.main,2);await f.hub.refresh();
+ const [first,second]=s.publications,edit=first.message.edit.bind(first.message),revision=f.main.calendar(f.id).revision;
+ first.message.edit=async payload=>{
+  await edit(payload);
+  await f.core.update(d=>{d.calendars[0].events[0].title='更新中に変わった予定';});
+ };
+ const controller=createScheduleController(s);assert.deepEqual(await controller.refresh(f.id),{updated:2,failed:0});
+ assert.equal(f.main.calendar(f.id).revision,revision);
+ assert.match(first.message.payload.files[0].description,/同期する予定/);
+ assert.match(second.message.payload.files[0].description,/更新中に変わった予定/);
+ assert.notDeepEqual(first.message.payload.files[0].attachment,second.message.payload.files[0].attachment);
+ await f.hub.close();
+});
+
+test('month caching keeps calendars and months separate and retries failed builds',async()=>{
+ const f=await fixture(),other=await f.main.create('別の予定表'),get=f.core.createSharedMonthCache();
+ const fail=()=>{throw new Error('render');};
+ assert.throws(()=>get(f.id,'2026-10',fail),/render/);
+ assert.equal(get(f.id,'2026-10',()=>1),1);assert.equal(get(f.id,'2026-10',fail),1);
+ assert.equal(get(f.id,'2026-11',()=>2),2);assert.equal(get(other,'2026-10',()=>3),3);
+ const local=f.sub.createSharedMonthCache();assert.equal(local(f.id,'2026-10',()=>4),4);
+ f.enabled(false);assert.throws(()=>local(f.id,'2026-10',fail),/登録/);
+ await f.hub.close();
+});

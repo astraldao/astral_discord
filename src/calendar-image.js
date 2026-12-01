@@ -59,26 +59,30 @@ function titleLines(value,maxWidth){
 }
 function cardTitle(value,maxWidth){
   const clean=String(value).replace(/[\r\n\t]/g,' ');
-  if(measure(clean,20)<=maxWidth)return {size:20,lines:[clean]};
+  const width=measure(clean,20);
+  if(width<=maxWidth)return {size:20,lines:[clean]};
   if(measure(clean,16)<=maxWidth)return {size:16,lines:[clean]};
   let lines=titleLines(clean,maxWidth);
   if(lines.length===2){
-    const chars=[...clean];let best=Infinity;
+    const chars=[...clean];let best=Infinity,split=0,left=0;
     for(let i=1;i<chars.length;i++){
-      const a=chars.slice(0,i).join(''),b=chars.slice(i).join(''),left=measure(a,20),right=measure(b,20),difference=Math.abs(left-right);
-      if(left<=maxWidth&&right<=maxWidth&&difference<best){best=difference;lines=[a,b];}
+      left+=advance(chars[i-1],20);
+      const right=width-left,difference=Math.abs(left-right);
+      if(left<=maxWidth&&right<=maxWidth&&difference<best){best=difference;split=i;}
     }
+    if(split)lines=[chars.slice(0,split).join(''),chars.slice(split).join('')];
   }
   return {size:20,lines};
 }
 const time=n=>n==null?'終日':`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
 export function calendarImage(month,events,{today,selectedDate,title=''}={}){
   const layout=calendarLayout(month,events,today,selectedDate),allSpans=[...layout.spans,...layout.contextSpans],currentEvents=new Set(layout.cells.flatMap(c=>c.items)),width=840,cell=112,left=28,top=176;
+  const cardTitles=new Map(allSpans.map(span=>[span,cardTitle(span.event.title,(span.endCol-span.col+1)*cell-16)]));
   let bottom=top;
   const weeks=Array.from({length:layout.rows},(_,row)=>{
     const spans=allSpans.filter(span=>span.row===row),lanes=spans.reduce((n,span)=>Math.max(n,span.lane+1),0),rich=lanes<=1;
     // Every visible card has a metadata row, including crowded and all-day weeks.
-    const timed=lanes>0,wrapped=rich&&spans.some(span=>cardTitle(span.event.title,(span.endCol-span.col+1)*cell-16).lines.length>1);
+    const timed=lanes>0,wrapped=rich&&spans.some(span=>cardTitles.get(span).lines.length>1);
     const bandTop=40,bandHeight=(rich?(wrapped?52:30):28)+(timed?18:0),laneGap=bandHeight+4,hidden=layout.gridCells.slice(row*7,row*7+7).some(c=>c.hidden);
     const contentBottom=lanes?bandTop+(lanes-1)*laneGap+bandHeight:30,height=Math.max(58,contentBottom+(hidden?28:14));
     const week={row,top:bottom,height,lanes,rich,timed,wrapped,bandTop,bandHeight,laneGap,overflowY:contentBottom+3};bottom+=height;return week;
@@ -86,7 +90,7 @@ export function calendarImage(month,events,{today,selectedDate,title=''}={}){
   const rich=weeks.every(week=>week.rich),timed=weeks.some(week=>week.timed),wrapped=weeks.some(week=>week.wrapped);
   // Only expand titles actually shortened in a visible card. Object identity keeps
   // distinct same-title events separate while deduplicating week-crossing spans.
-  const shortened=[...new Set(allSpans.filter(span=>cardTitle(span.event.title,(span.endCol-span.col+1)*cell-16).lines.length>(weeks[span.row].wrapped?2:1)).map(span=>span.event))].sort((a,b)=>Number(!currentEvents.has(a))-Number(!currentEvents.has(b))||a.date.localeCompare(b.date)||(a.start??-1)-(b.start??-1)||a.title.localeCompare(b.title));
+  const shortened=[...new Set(allSpans.filter(span=>cardTitles.get(span).lines.length>(weeks[span.row].wrapped?2:1)).map(span=>span.event))].sort((a,b)=>Number(!currentEvents.has(a))-Number(!currentEvents.has(b))||a.date.localeCompare(b.date)||(a.start??-1)-(b.start??-1)||a.title.localeCompare(b.title));
   const titleKey=shortened.slice(0,3).map(event=>({event,lines:titleLines(event.title,668)}));
   const keyMore=shortened.length>titleKey.length||titleKey.some(item=>item.lines.length>2);
   const keyHeight=titleKey.length?34+titleKey.reduce((n,item)=>n+Math.max(44,Math.min(item.lines.length,2)*24+8),0)+(keyMore?26:0):0;
@@ -113,8 +117,7 @@ export function calendarImage(month,events,{today,selectedDate,title=''}={}){
       rect(x+(before?0:inset),y+dy,w-(before?0:inset)-(after?0:inset),1,color);
     }
   }
-  function eventTitle(value,x,y,maxWidth,style,color=theme.ink){
-    const {size,lines}=cardTitle(value,maxWidth);
+  function eventTitle({size,lines},x,y,maxWidth,style,color=theme.ink){
     if(!style.wrapped||lines.length===1){text(lines.join(''),x,y+(size===16?3:0),size,color,maxWidth);return;}
     text(lines[0],x,y,20,color,maxWidth);text(lines.slice(1).join(''),x,y+22,20,color,maxWidth);
   }
@@ -143,7 +146,7 @@ export function calendarImage(month,events,{today,selectedDate,title=''}={}){
     roundedRect(x,y,w,style.bandHeight,4,(span.outside?adjacentBands:bands)[index],{before:span.continuesBefore,after:span.continuesAfter});
     if(!span.outside&&!span.continuesBefore)rect(x+2,y+5,2,style.bandHeight-10,accents[index]);
     if(style.timed)text(time(span.event.start),x+6,y+1,16,theme.muted,w-16);
-    eventTitle(span.event.title,x+6,y+(style.timed?18:1),w-10,style,span.outside?theme.muted:theme.ink);
+    eventTitle(cardTitles.get(span),x+6,y+(style.timed?18:1),w-10,style,span.outside?theme.muted:theme.ink);
     if(span.continuesBefore)rect(x,y+9,2,Math.min(12,style.bandHeight-18),theme.muted);
     if(span.continuesAfter)rect(x+w-2,y+9,2,Math.min(12,style.bandHeight-18),theme.muted);
   }

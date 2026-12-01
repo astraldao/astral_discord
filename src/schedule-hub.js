@@ -12,9 +12,10 @@ export function createScheduleHub({primary,path='data/schedules.json',registered
   try{
    while(!closed&&(pending===allCalendars||pending.size)){
     running=pending;pending=new Set();
+    const readMonth=core.createSharedMonthCache();
     for(const [guild,fn]of refreshers)for(const id of running===allCalendars?[undefined]:running){
      if(!registered(guild))continue;
-     try{const result=await fn(id);updated+=result.updated;failed+=result.failed;}catch{failed++;}
+     try{const result=await fn(id,readMonth);updated+=result.updated;failed+=result.failed;}catch{failed++;}
     }
    }
    return {updated,failed};
@@ -35,6 +36,10 @@ export function createScheduleHub({primary,path='data/schedules.json',registered
   const check=fn=>async()=>{assertGuild(guild);await fn?.();assertGuild(guild);};
   const scope=c=>({...c,publications:c.publications.filter(p=>belongs(p,guild))});
   const result={readOnly:guild!==primary,get tail(){return core.tail;},metadata(id){assertGuild(guild);return core.metadata(id).map(scope);},calendar(id){assertGuild(guild);return scope(core.calendar(id));},publication(id){assertGuild(guild);const p=core.publication(id);if(!belongs(p,guild))throw new ScheduleError('このサーバーの共有投稿ではありません。');return p;},reserve(id,channel,month,fn){return core.reserve(id,channel,month,check(async()=>{if(result.metadata(id)[0].publications.length>=5)throw new ScheduleError('このサーバーの共有投稿は予定表ごとに5件までです。');await fn?.();}),guild);}};
+  result.createSharedMonthCache=()=>{
+   assertGuild(guild);const read=core.createSharedMonthCache();
+   return (id,month,build)=>{assertGuild(guild);return read(id,month,build);};
+  };
   for(const name of mutations)result[name]=(...args)=>{if(guild!==primary)return Promise.reject(new ScheduleError('予定の編集はメインサーバーで行ってください。'));const count=core[name].length-1,fn=args[count],params=Array.from({length:count},(_,n)=>args[n]);return core[name](...params,check(fn));};
   for(const name of publicationMethods)result[name]=(...args)=>{const count=core[name].length-1,fn=args[count],params=Array.from({length:count},(_,n)=>args[n]);return core[name](...params,check(async()=>{result.publication(args[0]);await fn?.();}));};
   views.set(guild,result);return result;

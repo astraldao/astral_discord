@@ -72,6 +72,30 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   if(post){await write(id,rev,'message',first.id,()=>created.send({...post,nonce:first.id,enforceNonce:true}),(record,sent)=>{record.messages[first.id]=sent.id;record.messageThreads[first.id]=t.id;(record.postHashes??={})[first.id]=digest;},()=>readable(t,l.owner),digest);}return created;
  }
  async function originalMessage(thread,id){if(id===thread.id){try{const first=await thread.fetchStarterMessage({force:true,cache:false});if(first)return first;}catch(e){if(e.code!==10008)throw e;}}return thread.messages.fetch({message:id,force:true,cache:false});}
+ async function unchangedRecentPosts(id,rev,threadId,messages){
+  const l=active(id,rev),confirmed=new Set();
+  if(!l.threads[threadId]||l.held?.[threadId]||!l.postHashes)return confirmed;
+  const candidates=[];
+  for(const m of messages.values()){
+   if(m.partial||m.system||m.channelId!==threadId||m.guildId!==primary||l.messageThreads[m.id]!==threadId||!l.postHashes[m.id])continue;
+   try{if(mirrorPostHash(m)===l.postHashes[m.id])candidates.push(m.id);}
+   catch{/* The individual post path handles limits and records holds in source order. */}
+  }
+  if(candidates.length<2)return confirmed;
+  const {source,target}=await guard(id,rev),thread=await source.guild.channels.fetch(threadId,{force:true});
+  if(!thread?.isThread?.()||thread.id!==threadId||thread.guildId!==primary||thread.parentId!==l.source||thread.type===C.PrivateThread)return confirmed;
+  await readable(thread,l.owner);
+  const dest=await destination(l,target,threadId);
+  if(dest.archived!==thread.archived||dest.locked!==thread.locked)return confirmed;
+  let page;
+  try{page=await dest.messages.fetch({limit:50,cache:false});}catch{return confirmed;}
+  if(active(id,rev)!==l)return confirmed;
+  for(const mid of candidates){
+   const copy=page.get(l.messages[mid]);
+   if(copy&&!copy.partial&&copy.id===l.messages[mid]&&copy.channelId===dest.id&&copy.author?.id===client.user.id)confirmed.add(mid);
+  }
+  return confirmed;
+ }
  async function upsert(id,rev,message,remove=false){
   if(remove&&!get(id)?.messages[message.id])return;
   let {l,source,target}=await guard(id,rev);
@@ -239,8 +263,12 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
     if([C.GuildText,C.GuildAnnouncement].includes(source.type)&&!messages.has(t.id)&&!state.messages[t.id])recent.unshift(t.id);
     const tracked=Object.entries(state.messageThreads).filter(([mid,sid])=>sid===t.id&&!messages.has(mid)).map(([mid])=>mid);
     const ids=[...recent,...tracked];
+    // Page reads can prove a no-op. Every edit, send, delete and held post still uses fresh individual checks.
+    const unchanged=await unchangedRecentPosts(id,rev,t.id,messages);
     for(let i=0;i<ids.length;i++){
-     const mid=ids[i],done=await processItem(id,rev,t.id,mid,()=>upsert(id,rev,{id:mid,channelId:t.id}));
+     const mid=ids[i];
+     if(unchanged.has(mid)&&active(id,rev)===state)continue;
+     const done=await processItem(id,rev,t.id,mid,()=>upsert(id,rev,{id:mid,channelId:t.id}));
      if(!done){await remember(id,rev,t.id,ids.slice(i+1));break;}
     }
     await processItem(id,rev,t.id,undefined,()=>metadata(id,rev,t));

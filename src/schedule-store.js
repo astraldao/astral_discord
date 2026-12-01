@@ -60,6 +60,17 @@ export class ScheduleStore {
   #findCalendar(id){const c=this.data.calendars.find(c=>c.id===id);if(!c)throw new ScheduleError('予定表が見つかりません。');return c;}
   metadata(id){const calendars=id===undefined?this.data.calendars:[this.#findCalendar(id)];return calendars.map(c=>({id:c.id,title:c.title,revision:c.revision,count:c.events.length,publications:structuredClone(c.publications)}));}
   calendar(id){return structuredClone(this.#findCalendar(id));}
+  createSharedMonthCache(){
+    // A commit or reload replaces the calendar object, including bulk writes that keep its revision.
+    const calendars=new WeakMap();
+    return (id,month,build)=>{
+      const record=this.#findCalendar(id);
+      let months=calendars.get(record);
+      if(!months){months=new Map();calendars.set(record,months);}
+      if(!months.has(month))months.set(month,build());
+      return months.get(month);
+    };
+  }
   publication(id){for(const c of this.data.calendars){const p=c.publications.find(p=>p.id===id);if(p)return {...structuredClone(p),calendarId:c.id};}throw new ScheduleError('この予定表の投稿は終了しています。');}
   #enqueue(work){const job=this.tail.then(work);this.tail=job.catch(()=>{});return job;}
   async #commit(fn,check=()=>{},calendarId){

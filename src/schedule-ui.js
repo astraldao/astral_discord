@@ -27,7 +27,8 @@ const monthName=m=>`${m.slice(0,4)}年${Number(m.slice(5))}月`;
 const clock=n=>`${String(Math.floor(n%1440/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
 export const eventTime=e=>e.start===null?'終日':`${clock(e.start)}${e.end===null?'':`〜${e.end>=1440?'翌日 ':''}${clock(e.end)}`}`;
 const eventsFor=(c,m)=>selectedScheduleEvents(c,{month:m});
-const shortDate=date=>new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short'}).format(new Date(`${date}T00:00:00+09:00`));
+const shortDateFormat=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short'});
+const shortDate=date=>shortDateFormat.format(new Date(`${date}T00:00:00+09:00`));
 const dateLabel=e=>`${shortDate(e.date)}${e.endDate?`〜${e.endDate.slice(0,4)!==e.date.slice(0,4)?`${e.endDate.slice(0,4)}年 `:''}${shortDate(e.endDate)}`:''}`;
 const hasRange=s=>s.period==='week'||s.period==='upcoming';
 const rangeLabel=s=>`${s.rangeStart.slice(0,4)}年 ${shortDate(s.rangeStart)}〜${s.rangeEnd.slice(0,4)!==s.rangeStart.slice(0,4)?`${s.rangeEnd.slice(0,4)}年 `:''}${shortDate(s.rangeEnd)}`;
@@ -55,17 +56,27 @@ function recurrenceSource(s,store){
   if(!r||r.calendarId!==s.calendarId||!e||e.revision!==r.sourceRevision)throw new ScheduleError('元の予定が変更されました。予定の詳細から選び直してください。');
   return {r,c,e};
 }
-function calendarMessage(m,image,{note='',selectedDate,hint=''}={}){
-  const title=m.embeds[0].toJSON().title;
+function calendarAttachment(image,selectedDate){
   const count=selectedDate?`月全体 **${image.layout.count}件** · 選択日 **${image.layout.cells.find(c=>c.date===selectedDate)?.items.length??0}件**`:`予定 **${image.layout.count}件**`;
+  return {buffer:image.buffer,alt:calendarAlt(image.layout),count};
+}
+function attachCalendar(m,{buffer,alt,count},{note='',selectedDate,hint=''}={}){
+  const title=m.embeds[0].toJSON().title;
   const cover=payload(title,`${note?`${note}\n\n`:''}${count} · 日本時間${hint?`\n\n${hint}`:''}`).embeds[0].setImage('attachment://calendar.png');
   m.embeds[0].setTitle(selectedDate?'この日の予定':'予定の一覧');
-  return {...m,embeds:[cover,...m.embeds],attachments:[],files:[new AttachmentBuilder(image.buffer,{name:'calendar.png',description:calendarAlt(image.layout)})]};
+  return {...m,embeds:[cover,...m.embeds],attachments:[],files:[new AttachmentBuilder(buffer,{name:'calendar.png',description:alt})]};
 }
-export function schedulePanel(c,p){
-  const events=eventsFor(c,p.month),list=events.slice(0,12).map(e=>`**${dateLabel(e)} · ${eventTime(e)}**\n${safe(e.title)}`).join('\n\n');
-  return calendarMessage(payload(`📅  ${safe(c.title)} · ${monthName(p.month)}`,`${list||'この月の予定はまだありません。'}${events.length>12?`\n\nほか ${events.length-12}件。下のボタンで一覧を開けます。`:''}\n\n日本時間`,{components:[row(new ButtonBuilder().setCustomId(`schedule:panel:${p.id}`).setLabel('カレンダーを開く').setStyle(ButtonStyle.Primary))]}),calendarImage(p.month,c.events,{title:c.title}));
+function calendarMessage(m,image,options){
+  return attachCalendar(m,calendarAttachment(image,options?.selectedDate),options);
 }
+function sharedMonth(c,month){
+  const events=eventsFor(c,month),list=events.slice(0,12).map(e=>`**${dateLabel(e)} · ${eventTime(e)}**\n${safe(e.title)}`).join('\n\n');
+  return {title:`📅  ${safe(c.title)} · ${monthName(month)}`,description:`${list||'この月の予定はまだありません。'}${events.length>12?`\n\nほか ${events.length-12}件。下のボタンで一覧を開けます。`:''}\n\n日本時間`,image:calendarAttachment(calendarImage(month,c.events,{title:c.title}))};
+}
+function publicationPanel({title,description,image},id){
+  return attachCalendar(payload(title,description,{components:[row(new ButtonBuilder().setCustomId(`schedule:panel:${id}`).setLabel('カレンダーを開く').setStyle(ButtonStyle.Primary))]}),image);
+}
+export const schedulePanel=(c,p)=>publicationPanel(sharedMonth(c,p.month),p.id);
 const pages=(s,items,size)=>{const count=Math.max(1,Math.ceil(items.length/size));s.page=Math.max(0,Math.min(count-1,s.page??0));return {count,items:items.slice(s.page*size,(s.page+1)*size)};};
 export function scheduleScreen(s,store,note=''){
   const admin=s.scope==='admin'&&!s.readOnly,intro=note?`${note}\n\n`:'';let m;
@@ -180,16 +191,17 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
   const channelFor=async id=>{const c=await guild.channels.fetch(id,{force:true}),me=await guild.members.fetchMe({force:true});if((c?.guildId??c?.guild?.id)!==guild.id||c?.type!==ChannelType.GuildText||!c.permissionsFor(me)?.has([P.ViewChannel,P.SendMessages,P.EmbedLinks,P.ReadMessageHistory,P.AttachFiles]))throw new ScheduleError('送信先とBotの閲覧・送信・埋め込み・履歴・ファイル添付権限を確認してください。');return c;};
   async function ack(i){if(i.deferred||i.replied)return;if(i.message?.flags?.has(MessageFlags.Ephemeral))await i.deferUpdate();else await i.deferReply({flags:MessageFlags.Ephemeral});}
   async function error(i,e){let admin=false;try{await access(i,true);admin=true;}catch{}const m={...payload('📅  予定表',safe(scheduleErrorMessage(e)).slice(0,700),{state:'error',components:[row(...(admin?[adminFeatureButton('open-schedule'),adminSectionButton('schedule')]:[]),menuHomeButton())]}),attachments:[]};if(i.deferred||i.replied)await i.editReply(m);else await i.reply({...m,flags:MessageFlags.Ephemeral});}
-  function refresh(calendarId){
+  function refresh(calendarId,readMonth=store.createSharedMonthCache()){
     const job=refreshTail.then(async()=>{
       let updated=0,failed=0;
       for(const c of store.metadata(calendarId))for(const publication of c.publications){
         if(publication.status!=='ready')continue;
         try{
-          const channel=await channelFor(publication.channelId),message=await channel.messages.fetch(publication.messageId);
+          const channel=await channelFor(publication.channelId),message=await sharedScheduleMessage(channel,guild.members.me,publication);
           const p=store.publication(publication.id);
-          if(message.author.id!==guild.members.me.id||!message.components.some(r=>r.components.some(b=>b.customId===`schedule:panel:${p.id}`)))throw new ScheduleError('投稿を確認できません。');
-          await message.edit(schedulePanel(store.calendar(p.calendarId),p));updated++;
+          if(p.status!=='ready'||p.channelId!==publication.channelId||p.messageId!==publication.messageId)throw new ScheduleError('投稿を確認できません。');
+          const content=readMonth(p.calendarId,p.month,()=>sharedMonth(store.calendar(p.calendarId),p.month));
+          await message.edit(publicationPanel(content,p.id));updated++;
         }catch{failed++;}
       }
       return {updated,failed};

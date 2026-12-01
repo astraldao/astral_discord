@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {inflateSync} from 'node:zlib';
-import {calendarImage} from '../src/calendar-image.js';
+import {calendarImage,calendarAlt} from '../src/calendar-image.js';
 import {encodePng} from '../src/sprite-image.js';
 const event=(id,date,extra={})=>({id,title:id,date,start:null,end:null,...extra});
 function contents(buffer){
@@ -9,6 +10,16 @@ function contents(buffer){
   while(at<buffer.length){const n=buffer.readUInt32BE(at),type=buffer.toString('ascii',at+4,at+8);if(type==='PLTE')palette=buffer.subarray(at+8,at+8+n);if(type==='IDAT')data.push(buffer.subarray(at+8,at+8+n));at+=n+12;}
   return {palette,raw:inflateSync(Buffer.concat(data))};
 }
+
+test('the month-boundary calendar keeps the same palette, pixels and accessible text as v7.6.2',()=>{
+  const events=[event('1','2026-09-29',{endDate:'2026-10-05',color:'red'}),event('2','2026-10-29',{endDate:'2026-11-05',color:'blue'}),event('3','2026-10-18')];
+  for(const e of events)e.title='長いシナリオ名と予定 の候補'+e.id;
+  const {buffer,layout}=calendarImage('2026-10',events,{title:'シナリオ一覧と日程',today:'2026-10-17',selectedDate:'2026-10-18'});
+  const {palette,raw}=contents(buffer);
+  const pixels=createHash('sha256').update(buffer.subarray(16,29)).update(palette).update(raw).digest('hex');
+  assert.equal(pixels,'d9b6c9099e8f9be208625c535ef8b2eb301038bee485eda929739bcb92ebc192');
+  assert.equal(createHash('sha256').update(calendarAlt(layout)).digest('hex'),'8db79ba30172d48ea1fe4d1c910dc447e4fc707c76ca40b05ad13d3a185b8c14');
+});
 
 test('empty weeks shrink while busy weeks retain all three lanes and space for overflow',()=>{
   const events=Array.from({length:200},(_,n)=>event(`予定${n}`,'2026-10-14')),before=structuredClone(events),image=calendarImage('2026-10',events),g=image.geometry;

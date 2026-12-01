@@ -10,7 +10,22 @@ export function encodePng(pixels,width,height,{palette,lookup,exact}={}){
   if(channels===3&&palette&&lookup)channels=1;
   const stride=width*channels+1,raw=Buffer.allocUnsafe(stride*height);
   // PNG Sub filter compresses flat panels and text while keeping encoding inexpensive.
-  for(let y=0;y<height;y++){let out=y*stride;raw[out++]=1;let previous=0;for(let x=0;x<width;x++){const from=(y*width+x)*4;if(channels===1){const index=exact?.get((pixels[from]<<16)|(pixels[from+1]<<8)|pixels[from+2])??lookup[((pixels[from]>>3)<<10)|((pixels[from+1]>>3)<<5)|(pixels[from+2]>>3)];raw[out++]=(index-previous)&255;previous=index;}else for(let c=0;c<channels;c++)raw[out++]=(pixels[from+c]-(x?pixels[from-4+c]:0))&255;}}
+  for(let y=0;y<height;y++){
+    let out=y*stride;raw[out++]=1;
+    if(channels===1){
+      let previousColor=-1,previousIndex=0;
+      const end=(y+1)*width*4;
+      for(let from=y*width*4;from<end;from+=4){
+        const r=pixels[from],g=pixels[from+1],b=pixels[from+2],color=(r<<16)|(g<<8)|b;
+        if(color===previousColor){raw[out++]=0;continue;}
+        const index=exact?.get(color)??lookup[((r>>3)<<10)|((g>>3)<<5)|(b>>3)];
+        raw[out++]=(index-previousIndex)&255;previousColor=color;previousIndex=index;
+      }
+    }else for(let x=0;x<width;x++){
+      const from=(y*width+x)*4;
+      for(let c=0;c<channels;c++)raw[out++]=(pixels[from+c]-(x?pixels[from-4+c]:0))&255;
+    }
+  }
   const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=channels===1?3:channels===3?2:6;
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),...(channels===1?[chunk('PLTE',palette)]:[]),chunk('IDAT',deflateSync(raw,{level:3})),chunk('IEND',Buffer.alloc(0))]);
 }

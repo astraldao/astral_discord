@@ -218,3 +218,57 @@ test('a mirrored reply only clones the full network for its two durable writes',
  assert.equal(writes.mock.callCount(),2);assert.ok(full.length<=2);assert.ok(dest(f).messages.cache.has(f.link().messages[M]));
  assert.equal(f.link().operation,null);await mirror.close();
 });
+
+test('catchup verifies 50 unchanged copies in two fresh message pages',async t=>{
+ const f=await mirrorFixture(),mirror=createThreadMirror(f);
+ for(let i=0;i<48;i++)sourceMessage(f.thread,nextId(M,i+1),'返信'+i);
+ await mirror.catchup(f.id);
+ const target=dest(f),readSource=t.mock.method(f.thread.messages,'fetch'),readTarget=t.mock.method(target.messages,'fetch'),send=t.mock.method(target,'send'),edit=t.mock.method(target.messages,'edit');
+ await mirror.catchup(f.id);
+ for(const read of [readSource,readTarget])assert.deepEqual(read.mock.calls.map(c=>c.arguments[0]),[{limit:50,cache:false}]);
+ assert.equal(send.mock.callCount(),0);assert.equal(edit.mock.callCount(),0);
+ assert.equal(f.link().state,'active');assert.equal(target.messages.cache.size,50);await mirror.close();
+});
+
+test('a write invalidates the page proof and later replies are read again in source order',async()=>{
+ const f=await mirrorFixture(),mirror=createThreadMirror(f),later=sourceMessage(f.thread,nextId(M),'前の内容');
+ await mirror.catchup(f.id);
+ const target=dest(f),link=f.link(),edits=[];
+ target.onMessageEdit=m=>{edits.push(m.content);if(m.id===link.messages[M])later.content='反映中の編集';};
+ f.message.content='最初に反映';await mirror.catchup(f.id);
+ assert.deepEqual(edits,['最初に反映','反映中の編集']);
+ assert.equal(target.messages.cache.get(link.messages[later.id]).content,later.content);await mirror.close();
+});
+
+test('a failed destination page or a missing entry falls back to checking individual copies',async t=>{
+ const f=await mirrorFixture(),mirror=createThreadMirror(f);await mirror.catchup(f.id);
+ const target=dest(f),copyId=f.link().messages[M],fetch=target.messages.fetch.bind(target.messages);
+ let failure=true,omit=true;const individual=[];
+ t.mock.method(target.messages,'fetch',async options=>{
+  if(options.message){individual.push(options.message);return fetch(options);}
+  if(failure)throw new Error('page unavailable');
+  const page=await fetch(options);if(omit)page.delete(copyId);return page;
+ });
+ await mirror.catchup(f.id);assert.ok(individual.includes(copyId));assert.equal(f.link().state,'active');
+ failure=false;individual.length=0;await mirror.catchup(f.id);
+ assert.deepEqual(individual,[copyId]);assert.equal(f.link().state,'active');
+ omit=false;target.messages.cache.get(copyId).author={id:R};await mirror.catchup(f.id);
+ assert.equal(f.link().state,'paused');assert.equal(target.messages.cache.size,2);await mirror.close();
+});
+
+test('batched confirmation requires current source visibility and stops before reading the destination if revoked',async t=>{
+ const f=await mirrorFixture(),mirror=createThreadMirror(f);await mirror.catchup(f.id);
+ const target=dest(f),page=t.mock.method(target.messages,'fetch'),post=t.mock.method(target,'send');
+ f.thread.permissionsFor=()=>({has:()=>false});
+ await mirror.catchup(f.id);
+ assert.equal(f.link().state,'paused');assert.equal(page.mock.callCount(),0);assert.equal(post.mock.callCount(),0);await mirror.close();
+});
+
+test('posts outside the recent page still get checked for deletions after a batched comparison',async()=>{
+ const f=await mirrorFixture(),mirror=createThreadMirror(f),older=sourceMessage(f.thread,nextId(M,1),'過去の投稿');
+ await mirror.catchup(f.id);const target=dest(f),oldCopy=f.link().messages[older.id];
+ f.thread.messages.cache.delete(older.id);
+ await mirror.catchup(f.id);
+ assert.equal(f.link().messages[older.id],undefined);assert.ok(!target.messages.cache.has(oldCopy));
+ assert.equal(target.messages.cache.size,2);assert.equal(f.link().state,'active');await mirror.close();
+});
