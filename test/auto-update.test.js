@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,mkdir,writeFile,readFile,symlink,realpath,access} from 'node:fs/promises';
+import {copyFile,mkdtemp,rm,mkdir,writeFile,readFile,symlink,realpath,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {EventEmitter} from 'node:events';
-import {githubHead,validSha,dependencyHash,intervalMs,validateArchive,validateSource,runFile,prepareRelease,readState,writeState,snapshotData,restoreData,cleanup} from '../scripts/auto-update.js';
+import {ensureReleaseDependencies,githubHead,validSha,dependencyHash,intervalMs,validateArchive,validateSource,runFile,prepareRelease,readState,writeState,snapshotData,restoreData,cleanup} from '../scripts/auto-update.js';
 import {launchWorker,requestStop,switchRelease,recoverTransition} from '../scripts/supervisor.js';
 import {updateBusy,createUpdateLifecycle} from '../src/update-lifecycle.js';
 const old='a'.repeat(40),fresh='b'.repeat(40),other='c'.repeat(40);
@@ -110,4 +110,65 @@ test('dependency installation failure removes staging and never edits the runnin
 });
 test('missing rollback snapshot fails closed and preserves the startup data',async t=>{
  const root=await temp(t);await mkdir(join(root,'.astral-updates'));await mkdir(join(root,'data'));await writeFile(join(root,'data','wallet'),'3000');await writeFile(join(root,'.astral-updates','data-backup-exists'),'1');await assert.rejects(restoreData(root));assert.equal(await readFile(join(root,'data','wallet'),'utf8'),'3000');
+});
+
+async function cachedRelease(t){
+ const root=await temp(t),home=join(root,'.astral-updates'),release=join(home,fresh);
+ await fixture(release);
+ const cache=join(home,'deps-'+dependencyHash(await readFile(join(release,'package-lock.json'))));
+ await mkdir(cache);await writeFile(join(cache,'.complete'),'1');await symlink(cache,join(release,'node_modules'),'dir');
+ return {root,home,release,cache};
+}
+
+test('an older launcher starts the new worker with its own transitive ESM and CommonJS packages',async t=>{
+ const {root,release,cache}=await cachedRelease(t);
+ for(const file of ['index.js','scripts/auto-update.js','scripts/bounded-response.js','src/bounded-bytes.js'])await copyFile(file,join(release,file));
+ const pkg=async(dir,name,code)=>{
+   const location=join(dir,name);await mkdir(location,{recursive:true});
+   await writeFile(join(location,'package.json'),JSON.stringify({name,main:'index.js'}));await writeFile(join(location,'index.js'),code);
+ };
+ const base=join(root,'node_modules');
+ await pkg(base,'shared',"module.exports='old';");
+ await pkg(cache,'shared',"module.exports='new';");
+ await pkg(cache,'@example/lib',"module.exports=require('shared');");
+ await pkg(cache,'entry',"module.exports=require('@example/lib');");
+ await pkg(cache,'es',"import value from 'shared'; export default value;");
+ await writeFile(join(cache,'es/package.json'),JSON.stringify({name:'es',type:'module',main:'index.js'}));
+ await writeFile(join(release,'src/index.js'),"import cjs from 'entry';import esm from 'es';console.log(cjs,esm);");
+ const start=()=>runFile(process.execPath,[join(release,'index.js'),'--worker'],{cwd:root,capture:true});
+ assert.equal((await start()).trim(),'new new');
+ await rm(base,{recursive:true});assert.equal((await start()).trim(),'new new');
+ assert.equal(await realpath(join(cache,'node_modules','shared')),join(cache,'shared'));
+ await assert.rejects(access(join(cache,'node_modules','node_modules')));
+ await cleanup(root,{...state,release:fresh});assert.equal((await start()).trim(),'new new');
+});
+
+test('parallel lookup setup is idempotent and never changes a regular install, foreign cache, or linked lookup',async t=>{
+ const {root,release,cache}=await cachedRelease(t);
+ await Promise.all(Array.from({length:4},()=>ensureReleaseDependencies(release)));
+ const lookup=join(cache,'node_modules'),outside=join(root,'outside');
+ await mkdir(outside);await rm(lookup,{recursive:true});await symlink(outside,lookup,'dir');
+ await assert.rejects(ensureReleaseDependencies(release));await assert.rejects(access(join(outside,'.astral-lookup-v1')));
+ await rm(join(release,'node_modules'));await symlink(outside,join(release,'node_modules'),'dir');
+ await assert.rejects(ensureReleaseDependencies(release));await assert.rejects(access(join(outside,'node_modules')));
+ await ensureReleaseDependencies(root);await assert.rejects(access(join(root,'node_modules')));
+});
+
+test('new update preparation builds a reusable sibling lookup before starting the worker',async t=>{
+ const root=await temp(t);await fixture(root);
+ const archiveRoot=join(root,'archive'),archive=join(root,'repo.tar.gz');
+ await fixture(join(archiveRoot,'repo'));
+ await writeFile(join(archiveRoot,'repo','package-lock.json'),JSON.stringify({lockfileVersion:3,packages:{'node_modules/example':{version:'2.0.0'}}}));
+ await runFile('tar',['-czf',archive,'-C',archiveRoot,'repo']);
+ let installs=0;
+ const run=async(command,args,options)=>{
+   if(command==='curl')return copyFile(archive,args.at(-1));
+   if(command==='npm'){installs++;return mkdir(join(options.cwd,'node_modules','example'),{recursive:true});}
+   return runFile(command,args,options);
+ };
+ for(const sha of [fresh,other]){
+   const release=await prepareRelease(root,sha,{run}),cache=await realpath(join(release,'node_modules'));
+   assert.equal(await realpath(join(cache,'node_modules','example')),join(cache,'example'));
+ }
+ assert.equal(installs,1);
 });

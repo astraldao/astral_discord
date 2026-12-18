@@ -1,7 +1,7 @@
 import {spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {readFile,writeFile,mkdir,rename,rm,readdir,lstat,symlink,realpath,statfs,cp} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {readFile,writeFile,mkdir,mkdtemp,rename,rm,readdir,lstat,symlink,realpath,statfs,cp} from 'node:fs/promises';
+import {join,resolve,basename,dirname} from 'node:path';
 import {boundedResponseText} from './bounded-response.js';
 export const REPOSITORY='astraldao/astral_discord';
 export const validSha=value=>typeof value==='string'&&/^[a-f0-9]{40}$/.test(value);
@@ -11,6 +11,42 @@ export function dependencyHash(raw){
   const lock=JSON.parse(raw);delete lock.version;
   if(lock.packages?.[''])delete lock.packages[''].version;
   return createHash('sha256').update(JSON.stringify(lock)).digest('hex');
+}
+// Node resolves imports from each package's real path. A cache named deps-<hash>
+// is not a node_modules directory, so transitive imports could reach older root packages.
+// Keep the layout used by existing launchers and cleanup, with one link per sibling.
+async function ensurePackageLookup(cache){
+  const lookup=join(cache,'node_modules'),marker='.astral-lookup-v1';
+  const ready=async()=>{
+    const dir=await lstat(lookup).catch(e=>{if(e.code!=='ENOENT')throw e;});
+    if(!dir)return false;
+    if(!dir.isDirectory()||!(await lstat(join(lookup,marker))).isFile())throw new Error('依存キャッシュの参照先を確認できません。');
+    return true;
+  };
+  if(!(await lstat(cache)).isDirectory()||!(await lstat(join(cache,'.complete'))).isFile())throw new Error('依存キャッシュの準備が完了していません。');
+  if(await ready())return;
+  const stage=await mkdtemp(join(cache,'.lookup-'));
+  try{
+    for(const item of await readdir(cache,{withFileTypes:true})){
+      if(!item.isDirectory()||item.name.startsWith('.')||item.name==='node_modules')continue;
+      await symlink(join('..',item.name),join(stage,item.name),'dir');
+    }
+    await writeFile(join(stage,marker),'1');
+    try{await rename(stage,lookup);}
+    catch(e){if(!['EEXIST','ENOTEMPTY'].includes(e.code)||!await ready())throw e;}
+  }finally{await rm(stage,{recursive:true,force:true});}
+}
+
+// An older supervisor may have installed the new release. Repair only its own verified cache
+// before loading Discord, the native image library, or any other application dependency.
+export async function ensureReleaseDependencies(source){
+  const home=dirname(source);
+  if(basename(home)!=='.astral-updates'||!validSha(basename(source)))return;
+  const cache=await realpath(join(source,'node_modules'));
+  if(basename(cache)==='node_modules')return;
+  const hash=dependencyHash(await readFile(join(source,'package-lock.json')));
+  if(cache!==join(home,`deps-${hash}`))throw new Error('更新版の依存キャッシュが一致しません。');
+  await ensurePackageLookup(cache);
 }
 export function runFile(command,args,{cwd,timeout=300000,capture=false,signal}={}){
   return new Promise((accept,reject)=>{
@@ -75,6 +111,7 @@ export async function prepareRelease(root,sha,{run=runFile}={}){
         await rm(deps,{recursive:true,force:true});await rename(join(source,'node_modules'),deps);await writeFile(join(deps,'.complete'),'1');target=deps;
       }
     }
+    if(target===deps)await ensurePackageLookup(deps);
     await symlink(target,join(source,'node_modules'),'dir');
     await rm(release,{recursive:true,force:true});await rename(source,release);return release;
   }finally{await rm(stage,{recursive:true,force:true});}
