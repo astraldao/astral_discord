@@ -9,6 +9,7 @@ export {adminCategories} from './admin-navigation.js';
 import {securityScreen,securityReport,securityScopes,securityActions,securityFindings} from './security-ui.js';
 import {diagnosticsScreen,diagnosticsHelpScreen,diagnosticActions,diagnosticTabs} from './diagnostics.js';
 import {jevDiagnosticsScreen,safeJevProbe} from './jev-diagnostics.js';
+import {diceMessagePreview} from './roll-route.js';
 import {safeDiceJudgeState} from './beatapi-dice.js';
 import {validateSettings} from './settings.js';
 const {payload}=themed('admin');
@@ -225,6 +226,13 @@ export function createAdminController({settings,guild,refreshPanel,changed,pendi
         const word=settings.get().words.find(w=>w.surface===interaction.values?.[0]);if(!word)throw new Error('読み方を選び直してください。');
         s.formDraft={kind:'word',value:{...word}};s.wordEditSurface=word.surface;s.view='words';await interaction.showModal(adminModal(s,'word',settings.get()));return;
       }
+      if(action==='form-jev-preview'){
+        if(s.view!=='jev-test'||!token||s.jevToken!==token||!jevTest)throw new Error('最新のJev画面から文章を確認してください。');
+        s.jevFormToken=randomUUID().slice(0,12);
+        const input=new TextInputBuilder().setCustomId('value').setLabel('ダイスの投稿例（Jevには送りません）').setStyle(TextInputStyle.Paragraph).setPlaceholder('例　1d10ふってもらってもいい？').setMaxLength(256).setRequired(true);
+        await interaction.showModal(new ModalBuilder().setTitle('文章を確認（無料）').setCustomId(`admin:${s.id}:submit-jev-preview:${s.jevFormToken}`).addComponents(row(input)));
+        return;
+      }
       if(action==='form-new-word'){delete s.formDraft;delete s.wordEditSurface;await interaction.showModal(adminModal(s,'word',settings.get()));return;}
       if(action.startsWith('form-')) {await interaction.showModal(adminModal(s,action.slice(5),settings.get()));return;}
       if(!interaction.deferred&&!interaction.replied){if(interaction.isModalSubmit() && !interaction.message)await interaction.deferReply({flags:MessageFlags.Ephemeral});else await interaction.deferUpdate();}
@@ -256,10 +264,23 @@ export function createAdminController({settings,guild,refreshPanel,changed,pendi
       else if(action==='open-jev'){
         if(s.view!=='diagnostics'||!s.diagnostics||!jevTest)throw new Error('動作診断からJevの接続試験を開いてください。');
         s.jevConfig=safeDiceJudgeState(jevTest.snapshot());s.jevToken=randomUUID().slice(0,12);s.jevResult=null;s.view='jev-test';
+        delete s.jevFormToken;delete s.jevPreview;
+      }
+      else if(action==='submit-jev-preview'){
+        if(!interaction.isModalSubmit()||s.view!=='jev-test'||!token||s.jevFormToken!==token||!jevTest)throw new Error('最新のJev画面から文章を確認してください。');
+        delete s.jevFormToken;
+        s.jevToken=randomUUID().slice(0,12);
+        s.jevPreview=diceMessagePreview(interaction.fields.getTextInputValue('value'));
+        s.jevResult=null;s.jevConfig=safeDiceJudgeState(jevTest.snapshot());
+        if(s.diagnostics?.dice){
+          s.diagnostics.dice.judge=s.jevConfig;
+          s.diagnostics.dice.enabled=settings.chatDiceEnabled??s.diagnostics.dice.enabled;
+        }
       }
       else if(action==='jev-run'){
         if(s.view!=='jev-test'||!token||s.jevToken!==token||!jevTest)throw new Error('最新のJev接続試験から操作してください。');
         const runToken=randomUUID().slice(0,12);s.jevToken=runToken;
+        delete s.jevFormToken;delete s.jevPreview;
         const beforeRequest=async()=>{try{const authorized=await access(interaction);return authorized&&sessions.get(s.id,s.userId)===s&&s.view==='jev-test'&&s.jevToken===runToken&&(!s.originChannelId||s.originChannelId===interaction.channelId);}catch{return false;}};
         const result=await jevTest.probe({beforeRequest});
         if(!await beforeRequest())throw new Error('画面の期限または管理者権限が変わりました。/admin から開き直してください。');

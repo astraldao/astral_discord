@@ -62,28 +62,29 @@ const judgeHelp={
   'http-error':'BeatAPIの稼働状況とAPIキーの設定を確認してください。',
   'rate-limit':'回数制限中です。「ダイス・Jev」で待ち時間を確認してください。',
   'invalid-response':'BeatAPIから有効な応答を受け取れませんでした。時間をおいて状態を確認してください。',
+  'preflight-timeout':'送信前の確認に時間がかかりました。Discordの接続状況を確認してください。Jevへは送っていません。',
   timeout:'応答が時間内に届きませんでした。サーバーの負荷とネットワークを確認してください。',
 };
 export function diagnosticActions(s){
   if(s.view==='diagnostics')return [...Object.entries(diagnosticTabs).map(([tab,label])=>({value:`diagnostics-tab-${tab}`,label,description:tab==='overview'?'確認したい項目と全体の状態':`${label}の詳細を見る`,default:!s.issuesOnly&&tab===(s.diagnosticTab??'overview')})),
     ...(['overview','channels'].includes(s.diagnosticTab??'overview')&&(s.issuesOnly||s.diagnostics?.channels.some(needsCheck))?[{value:'diagnostics-issues',label:'要確認のVCだけ',description:'権限の不足・見つからないVCを確認',default:!!s.issuesOnly}]:[]),
-    {value:'open-jev',label:'Jevを試す',description:'実際にAPIへ接続・モデルと応答時間を確認'},{value:'diagnostics-help',label:'対処の手順',description:'確認結果から次の操作を探す'},{value:'open-security',label:'脆弱性診断',description:'依存パッケージの診断画面を開く'}];
+    {value:'open-jev',label:'Jevを試す',description:'文章の確認（無料）と接続試験（有料）'},{value:'diagnostics-help',label:'対処の手順',description:'確認結果から次の操作を探す'},{value:'open-security',label:'脆弱性診断',description:'依存パッケージの診断画面を開く'}];
   if(s.view==='diagnostics-help')return [{value:'nav-vc',label:'VC設定',description:'ロビーと行き先を確認する'},{value:'nav-audio',label:'音声設定',description:'参加告知・音量・導入手順'},{value:'open-runtime',label:'ENV・起動設定',description:'読み上げの有効化・スレッド数'}];
   return [];
 }
 export function diagnosticsScreen(s){
   const d=s.diagnostics;if(!d)throw new Error('診断を開き直してください。');
   const tab=Object.hasOwn(diagnosticTabs,s.diagnosticTab)?s.diagnosticTab:'overview',missing=Object.keys(voiceLabels).filter(key=>!d.voice[key]),channels=d.channels.filter(needsCheck),judge=safeDiceJudgeState(d.dice?.judge);
-  const issues=[...(!d.channels.length?['VCが未設定です']:channels.length?[`VC・権限 ${channels.length}件を確認してください`]:[]),...(missing.length&&(d.voiceEnabled||d.backup?.enabled)?[`音声の構成要素 ${missing.length}項目が未確認です`]:[]),...(d.backup?.lastFailure?['読み上げの直前の停止理由を確認できます']:[]),...(judgeHelp[judge?.last]?['Jevの直前の状態を確認してください']:[])];
+  const issues=[...(!d.channels.length?['VCが未設定です']:channels.length?[`VC・権限 ${channels.length}件を確認してください`]:[]),...(missing.length&&(d.voiceEnabled||d.backup?.enabled)?[`音声の構成要素 ${missing.length}項目が未確認です`]:[]),...(d.backup?.lastFailure?['読み上げの直前の停止理由を確認できます']:[]),...(judgeHelp[judge?.usage?.blockedBy??judge?.last]?['Jevの直前の状態を確認してください']:[])];
   const shown=s.issuesOnly?channels:d.channels;
   const pages=tab==='channels'?Math.max(1,Math.ceil(shown.length/5)):1;s.page=Math.max(0,Math.min(s.page??0,pages-1));
   let body=`${d.checkedAt?`確認 <t:${Math.floor(d.checkedAt/1000)}:R> · `:''}Bot v${d.version}\n\n`,state='normal';
   if(tab==='overview'){
-    state=issues.length?'warning':'normal';body+=`**${issues.length?`確認したい項目 ${issues.length}件`:'確認した範囲に不足はありません'}**\n${issues.map(x=>`• ${x}`).join('\n')||'ファイルと権限の確認結果です。接続・再生は利用時に確認してください。'}\n\n**音声告知** ${d.voiceEnabled?'ON':'OFF'} · 構成要素 ${4-missing.length}/4確認\n${d.backup?`**読み上げ** 起動設定 ${d.backup.enabled?'ON':'OFF'} · ${d.backup.active?'使用中':'停止中'}\n`:''}${d.dice?`**ダイス** ${d.dice.enabled?'ON':'OFF'} · ${d.dice.fullContent?'通常投稿に対応':'Botメンション付き投稿に対応'}\n`:''}${judge?`**Jev** ${judge.last==='free-retired'?'無料版終了 · ローカル判定のみ':!judge.configured?'未有効':judge.lastModel?`直前 ${judge.lastModel}`:`${judge.model} · 接続未確認`}\n`:''}**VC** ${d.channels.length}件 · 権限確認 ${d.channels.length-channels.length}件\n\n${d.capacity?`${capacitySummary(d.capacity)}\n\n`:''}詳しい結果は選択欄で切り替えられます。`;
+    state=issues.length?'warning':'normal';body+=`**${issues.length?`確認したい項目 ${issues.length}件`:'確認した範囲に不足はありません'}**\n${issues.map(x=>`• ${x}`).join('\n')||'ファイルと権限の確認結果です。接続・再生は利用時に確認してください。'}\n\n**音声告知** ${d.voiceEnabled?'ON':'OFF'} · 構成要素 ${4-missing.length}/4確認\n${d.backup?`**読み上げ** 起動設定 ${d.backup.enabled?'ON':'OFF'} · ${d.backup.active?'使用中':'停止中'}\n`:''}${d.dice?`**ダイス** ${d.dice.enabled?'ON':'OFF'} · ${d.dice.fullContent?'通常投稿に対応':'Botメンション付き投稿に対応'}\n`:''}${judge?`**Jev** ${judge.last==='free-retired'?'無料版終了 · ローカル判定のみ':!judge.configured?'未有効':judge.lastModel?`直前 ${judge.lastModel}${judge.usage?` · チャット送信${judge.usage.chat}件 · 試験${judge.usage.probes}件`:''}`:`${judge.model} · 接続未確認`}\n`:''}**VC** ${d.channels.length}件 · 権限確認 ${d.channels.length-channels.length}件\n\n${d.capacity?`${capacitySummary(d.capacity)}\n\n`:''}詳しい結果は選択欄で切り替えられます。`;
   }else if(tab==='audio'){
     body+=`**音声告知** ${d.voiceEnabled?'ON':'OFF'}\n${Object.entries(voiceLabels).map(([key,label])=>`${d.voice[key]?'✓':'?'} ${label} · ${d.voice[key]?'確認済み':'未確認・不足'}`).join('\n')}\n\n${d.backup?`**バックアップ読み上げ**\n起動設定 ${d.backup.enabled?'ON':'OFF'} · ${d.backup.active?'使用中':'停止中'}\n${playbackSummary(d.backup.stats)}${d.backup.active?'操作は /menu → 読み上げ から。':d.backup.enabled?'VCに参加し、読みたいチャンネルで /menu → 読み上げ → 開始。':'有効化は音声設定の手順から確認できます。'}\n\n`:''}${d.backup?.lastFailure?`**直前の停止**\n${backupFailureSummary(d.backup.lastFailure)}\n\n`:''}ファイルの存在の確認結果です。PythonをPATHから使う場合は未確認と表示されます。合成・変換の処理速度は「速度を測る」から確認できます。VC接続・再生試験は含みません。`;state=d.backup?.lastFailure?'warning':'normal';
   }else if(tab==='dice'){
-    body+=d.dice?`**チャットダイス** ${d.dice.enabled?'ON':'OFF'}\n${d.dice.fullContent?'通常投稿に対応しています。':'Botメンション付き投稿に対応。通常投稿を使うにはPortalでMessage Content Intentを有効にして再起動します。'}\n\n${judge?diceJudgeSummary(judge):'Jevの状態は未確認です。'}\n\n接続試験は選択欄の「Jevを試す」から開けます。`:'ダイスの状態は未確認です。';
+    body+=d.dice?`**チャットダイス** ${d.dice.enabled?'ON':'OFF'}\n${d.dice.fullContent?'通常投稿に対応しています。':'Botメンション付き投稿に対応。通常投稿を使うにはPortalでMessage Content Intentを有効にして再起動します。'}\n\n${judge?diceJudgeSummary(judge):'Jevの状態は未確認です。'}\n\n「Jevを試す」で文章の確認（無料）と接続試験（有料）ができます。`:'ダイスの状態は未確認です。';
   }else if(tab==='channels'){
     state=channels.length?'warning':'normal';
     body+=`**${s.issuesOnly?'要確認のVC':'設定済みVC'} ${shown.length}件** · ${s.page+1}/${pages}ページ\n必要な権限あり ${d.channels.length-channels.length}件 · 要確認 ${channels.length}件\n\n${shown.slice(s.page*5,s.page*5+5).map(c=>`**${c.lobby?'ロビー':'入室先'}** <#${c.id}>\n${c.status}`).join('\n\n')||(s.issuesOnly&&d.channels.length?'要確認のVCはありません。': 'VC設定でロビーと入室先を登録してください。')}\n\n${s.issuesOnly?'「VC・権限」で全件を表示します。':'VCへの接続試験は行いません。'}`;
@@ -106,7 +107,7 @@ export function diagnosticsHelpScreen(s){
   if(missing.length&&(d.voiceEnabled||d.backup?.enabled))findings.push(`**音声の構成要素が${missing.length}項目未確認**\n音声設定の導入手順を確認してください。PythonをPATHから使う場合など、未確認だけで故障とは断定できません。`);
   if(d.backup?.lastFailure)findings.push('**読み上げの停止を確認**\n音声設定・起動設定と処理速度の測定を確認してください。停止理由は動作診断に表示しています。');
   if(d.dice?.enabled&&!d.dice.fullContent)findings.push('**ダイスが通常投稿に反応しない場合**\nBotをメンションして試してください。通常投稿へ対応するには、Developer PortalでMessage Content Intentを有効化し、Botを再起動してください。設定を確認から返信のON/OFFも変更できます。');
-  const last=safeDiceJudgeState(d.dice?.judge)?.last;
+  const judge=safeDiceJudgeState(d.dice?.judge),last=judge?.usage?.blockedBy??judge?.last;
   const advice=last==='free-retired'?'Jevの無料版は提供を終了しました。無料限定の設定ではローカル判定だけが動き、課金は発生しません。':judgeHelp[last];
   if(advice)findings.push(`**ダイス・Jev**\n${advice}`);
   if(!findings.length)findings.push('**確認項目に不足は見つかりませんでした**\n音声が遅い場合は処理速度を測定し、確認後に動作診断を更新してください。ファイルや権限の確認だけで実際の接続や再生を保証するものではありません。');

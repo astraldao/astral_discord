@@ -148,3 +148,71 @@ test('overlapping authorization checks reuse the work that started or finished d
     assert.equal(calls,1);assert.equal(j.snapshot().cacheHits+j.snapshot().joined,1);
   }
 });
+
+test('case and spacing of the same dice notation share a scoped decision but changes in meaning do not',async()=>{
+  const sent=[],judge=createBeatApiDiceJudge({apiKey:key,fetcher:async(_,o)=>{sent.push(JSON.parse(o.body));return response();}});
+  for(const input of ['それ 1D10','それ  １ｄ１０','それ　１Ｄ１０','それ 1d10','それ 1d10？','それ 1d10+2','それ 1d100','これ 1d10','このサイゼロールどうする','この!サイゼロールどうする'])assert.equal(await judge.decide(input,scope),true,input);
+  assert.deepEqual(sent.map(b=>b.state.text),['それ 1d10','それ 1d10?','それ 1d10+2','それ 1d100','これ 1d10','このサイゼロールどうする','この!サイゼロールどうする']);
+  assert.equal(judge.snapshot().cacheHits,3);
+  assert.doesNotMatch(JSON.stringify(sent[0].questions),/この1d10どうしよう/);
+});
+test('four simultaneous source checks for one channel can share a decision without sharing authorization',async()=>{
+  const gates=[],requests=[],j=createBeatApiDiceJudge({apiKey:key,fetcher:()=>new Promise(resolve=>requests.push(resolve))});
+  const jobs=['それ 1D6','それ 1d6','それ １Ｄ６','それ  1d6'].map(input=>j.decide(input,{...scope,beforeRequest:()=>new Promise(resolve=>gates.push(resolve))}));
+  assert.equal(gates.length,4);assert.equal(requests.length,0);
+  assert.equal(await j.decide(text,scope),false);
+  gates[0](false);gates[1](true);gates[2](true);gates[3](true);
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(requests.length,1);
+  requests[0](response());assert.deepEqual(await Promise.all(jobs),[false,true,true,true]);
+  assert.equal(j.snapshot().joined,2);assert.equal(j.snapshot().usage.busy,1);
+  assert.equal(j.snapshot().usage.chat,1);assert.equal(j.snapshot().tally.failed,0);
+});
+test('two distinct destinations reserve the two API slots even while their source checks overlap',async()=>{
+  const gates=[],requests=[],j=createBeatApiDiceJudge({apiKey:key,fetcher:()=>new Promise(resolve=>requests.push(resolve))});
+  const check=channelId=>j.decide(text,{...scope,channelId,beforeRequest:()=>new Promise(resolve=>gates.push(resolve))});
+  const jobs=[check('first'),check('second'),check('second')];assert.equal(await check('third'),false);
+  assert.equal(gates.length,3);gates.forEach(resolve=>resolve(true));await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.length,2);requests[0](response(.01));requests[1](response(.98));
+  assert.deepEqual(await Promise.all(jobs),[false,true,true]);
+  assert.equal(j.snapshot().usage.chat,2);assert.equal(j.snapshot().joined,1);
+});
+test('successive malformed results pause new sends with a capped backoff and no automatic retries',async()=>{
+  let now=0,valid=false,requests=0;
+  const j=createBeatApiDiceJudge({apiKey:key,now:()=>now,fetcher:async()=>{requests++;return valid?response():response('invalid');}});
+  for(const seconds of [5,10,20,40,60,60]){
+    assert.equal(await j.decide(text),false);assert.equal(j.snapshot().retryAfterSeconds,seconds);
+    assert.equal(j.snapshot().usage.blockedBy,'invalid-response');
+    now+=seconds*1000-1;assert.equal(await j.decide(text),false);now++;
+  }
+  assert.equal(requests,6);assert.equal(j.snapshot().usage.paused,6);assert.equal(j.snapshot().usage.blockedBy,null);
+  valid=true;assert.equal(await j.decide(text),true);
+  valid=false;await j.decide(text);assert.equal(j.snapshot().retryAfterSeconds,5);assert.equal(requests,8);
+});
+test('one successful in-flight response cannot hide a longer cooldown and cached decisions remain available',async()=>{
+  let now=0;const requests=[];
+  const j=createBeatApiDiceJudge({apiKey:key,now:()=>now,fetcher:()=>new Promise(resolve=>requests.push(resolve))});
+  const first=j.decide('それ1d6',scope),second=j.decide(text,scope);
+  requests[0](new Response('PRIVATE',{status:402}));assert.equal(await first,false);
+  assert.equal(diceJudgeSummary(j.snapshot()).match(/有料版の残高不足/g).length,1);
+  now+=40;requests[1](response());assert.equal(await second,true);
+  assert.equal(await j.decide(text,scope),true);assert.equal(await j.decide('それ1d10',scope),false);
+  const snapshot=j.snapshot();assert.equal(snapshot.usage.blockedBy,'no-credits');assert.equal(snapshot.usage.lastChatMs,40);
+  assert.equal(snapshot.usage.chat,2);assert.equal(snapshot.usage.paused,1);assert.equal(snapshot.cacheHits,1);
+  assert.match(diceJudgeSummary(snapshot),/残高不足.*待機600秒/);assert.equal(requests.length,2);
+});
+test('diagnostics distinguish a paid probe from chat sends, avoid rounding across the threshold and whitelist all counters',async()=>{
+  let now=0;
+  const j=createBeatApiDiceJudge({apiKey:key,now:()=>now,fetcher:async()=>{now+=36;return response(.749);}});
+  assert.equal(await j.decide(text,{beforeRequest:async()=>{now+=200;return true;}}),false);
+  assert.match(diceJudgeSummary(j.snapshot()),/判定値0\.7490/);
+  await j.probe();
+  const summary=diceJudgeSummary(j.snapshot());
+  assert.match(summary,/接続試験 · 直前/);assert.match(summary,/チャット 1件（直近 36ms） · 接続試験 1件/);
+  assert.match(summary,/起動後の判定 1件/);assert.doesNotMatch(summary,/判定値0\.75（/);
+  assert.match(diceJudgeSummary({lastScore:.7499999,last:'uncertain'}),/判定値0\.75未満/);
+  const evil={...j.snapshot(),last:['allow'],usage:{chat:-1,probes:Infinity,source:key,blockedBy:key,busy:1e12,paused:'3',lastChatMs:-8,extra:key}};
+  assert.deepEqual(safeDiceJudgeState(evil).usage,{chat:0,probes:0,source:null,blockedBy:null,busy:0,paused:0,lastChatMs:null});
+  assert.equal(safeDiceJudgeState(evil).last,'invalid-response');
+  assert.doesNotMatch(JSON.stringify([safeDiceJudgeState(evil),diceJudgeSummary(evil)]),/fixture-not|PRIVATE_|Infinity/);
+  assert.doesNotMatch(JSON.stringify(j.snapshot()),/どうしよう|fixture-|PRIVATE_/);
+});

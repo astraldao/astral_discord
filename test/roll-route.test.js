@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {routeDiceMessage} from '../src/roll-route.js';
+import {routeDiceMessage,diceMessagePreview} from '../src/roll-route.js';
 import {diceRequest,createChatDice} from '../src/chat-dice.js';
 import {createBeatApiDiceJudge} from '../src/beatapi-dice.js';
 const ambiguous='この1d10どうしよう';
@@ -88,4 +88,54 @@ test('simultaneous identical chat messages share one paid decision and roll inde
   assert.equal(new Set(replies.map(r=>r.embeds[0].data.title)).size,3);
   assert.equal(reads.filter(id=>id==='three').length,1);
   assert.equal(requests,1);assert.equal(draws,3);
+});
+
+test('clear delegated requests skip the API while permission, reports, role management and setup are silent',async()=>{
+  for(const message of ['1d10ふってもらってもいい？','1d10振ってくれません？','1D10振ってもらっていいかな','1d10を振っていただけます？','1d10振ってもらってもいいですか？','1d10ふっといて！','1d10振っておいてね','1d10振ってみて','1d10で決めよう','1d10できめて！']){
+    const f=fixture(message);await f.controller.onMessage(f.message);
+    assert.deepEqual(f.judged,[],message);assert.deepEqual(f.draws,[[1,11]],message);assert.equal(f.replies.length,1,message);
+    assert.equal(diceMessagePreview(message),'local',message);
+  }
+  for(const message of ['1d10ふってもいい？','1d10を振っても良い？','1d10ふって大丈夫？','1d10で7出た！','さっき1d10で3だった','1d10振ってみたよ','1d10の結果は7','1d10で7出たw','1d10振ってくれた','1d10ふったね','1d10だっけ？','1d10ふるな','1d10ふらんで','1d10ふる予定','1d10ってなに','ダイスの振り方','ロールを付与して','ロールをください','サーバーのロールって？','管理者ロールをつけて','ロールの設定','ダイスBotの設定','サイコロbotを招待','ロールをもらえますか','ロールの色','サイコロステーキ食べたい','サイゼロールのやり方']){
+    const f=fixture(message);await f.controller.onMessage(f.message);
+    assert.equal(routeDiceMessage(message),null,message);assert.deepEqual(f.judged,[],message);assert.equal(f.replies.length,0,message);
+  }
+  for(const message of ['それ1d10','この1d10どうしよう','これ1d10でどう？','1d10ふってもらうか迷う','1d10振ってもらうか迷う','このサイゼロールどうする']){
+    assert.equal(routeDiceMessage(message)?.kind,'judge',message);assert.equal(diceMessagePreview(message),'judge',message);
+  }
+  assert.equal(routeDiceMessage('!サイゼロールふっといて').request.showMenu,true);
+  assert.equal(routeDiceMessage('サイゼロールふっといて！').request.showMenu,undefined);
+  assert.equal(routeDiceMessage('4d6kh3ふっといて').request.kind,'advanced');
+});
+test('protected URLs and Discord metadata never become a judge candidate or appear in the normalized state',async()=>{
+  const sent=[],j=createBeatApiDiceJudge({apiKey:'fixture-key',fetcher:async(_,o)=>{
+    sent.push(JSON.parse(o.body).state);
+    return new Response(JSON.stringify({model:'jev-1.14',answers:{should_roll:{type:'noul',noul:.4}}}),{headers:{'Content-Type':'application/json'}});
+  }});
+  for(const message of ['HTTPS://x.y/1d10','Www.a.b/1d10','discord.gg/1d10','[1d6](www.a.b)','[1d10](HTTPS://x.y)','<:1d10:12345>','<a:1d10:12345>','</1d10:12345>','x@1d10.example','それ1d6 123456789012345678','㍿'.repeat(7)+'1d6']){
+    assert.equal(routeDiceMessage(message),null,message);await j.decide(message);
+  }
+  assert.equal(sent.length,0);
+  for(const extra of ['HTTPS://a.b/1d6','<t:1234567890:R>','<a:secret:12345>','x@secret.example','</secret:12345>','<@!123456789012345678>']){
+    await j.decide('それ  １Ｄ１０ '+extra);
+    assert.deepEqual(sent.at(-1),{text:'それ 1d10'});
+  }
+  assert.equal(sent.length,6);
+});
+
+test('every supported roll verb distinguishes requests from permission and completed actions across formula types',()=>{
+  for(const expression of ['1d6','１Ｄ１０','2d6+2','4d6kh3','1d100<=40','サイゼロール','！サイゼロール']){
+    for(const verb of ['振って','ふって','フッテ','回して','まわして','転がして','ころがして','ロールして','ろーるして']){
+      const prefix=expression+'を'+verb;
+      for(const end of ['もらってもいい？','もらっていいですか？','いただけます？','くれません？']){
+        const r=routeDiceMessage(prefix+end);
+        assert.equal(r?.kind,'local',prefix+end);assert.ok(!r.request.error,prefix+end);
+        assert.equal(!!r.request.showMenu,expression.startsWith('！'),prefix+end);
+      }
+      for(const end of ['もいい？','いいですか？','も良い？','もよい？','も大丈夫？','はいけない','ほしくない','もらえない','みたよ','くれた！','もらったんだ']){
+        assert.equal(routeDiceMessage(prefix+end),null,prefix+end);
+      }
+    }
+  }
+  assert.equal(routeDiceMessage('サイゼロールして もいい？'),null);
 });

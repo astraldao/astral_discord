@@ -1,13 +1,16 @@
 // Finite, local language rules: no conversation history or external text service.
 const roots=['振って','ふって','フッテ','回して','まわして','転がして','ころがして','ロールして','ろーるして','して'];
-const politePositive=['くれる','もらえる','くれますか','もらえますか','いただけますか','いただける','くれるかな','もらえるかな','くれませんか','もらえませんか','いただけませんか','もらっていい'];
-const politeQuestionOnly=['くれない','もらえない','いただけない'];
-const nonRollWords=/(?:ない|ません|なかった|なくて|なければ|振らな|振りませ|振るな|振らず|振らなく|ロールしな|回さな|しない|しなく|不要|禁止|やめ|例|説明|ルール|期待値|平均|確率|意味|とは|って何|場合|なら|仮に|と言|とい[うわ]|らしい|そうです|でした|振った|振りました|振っても|できる|可能|コード|not\b|don't\b|example\b|what\b|how\b)/iu;
+const politePositive=['くれる','もらえる','くれますか','もらえますか','いただけますか','いただける','くれるかな','もらえるかな','くれませんか','もらえませんか','いただけませんか','もらっていい','もらってもいい','もらってもいいですか','もらっていいですか','もらってもいいかな','もらっていいかな','もらってもよいですか','もらっても大丈夫ですか','いただいてもいいですか','いただけますでしょうか'];
+const politeQuestionOnly=['くれない','もらえない','いただけない','くれません','もらえません','いただけません','もらえます','いただけます','くれます','もらってもいいです','いただいてもいい','いただいてもいいです'];
+const quickRequests=['振っといて','ふっといて','振っておいて','ふっておいて','振ってみて','ふってみて'];
+const nonRollWords=/(?:ない|ません|なかった|なくて|なければ|振らな|振りませ|振るな|振らず|振らなく|ロールしな|回さな|しない|しなく|不要|禁止|やめ|例|説明|ルール|期待値|平均|確率|意味|とは|って何|場合|なら|仮に|と言|とい[うわ]|らしい|そうです|でした|振った|振りました|振っても(?!ら)|できる|可能|コード|not\b|don't\b|example\b|what\b|how\b)/iu;
 export function rollText(content,{limit=1000}={}){
   if(typeof content!=='string'||content.length>limit)return null;
-  const protectedFree=content.normalize('NFKC').replace(/```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|\|\|[\s\S]*?(?:\|\||$)|!?\[[^\]\n]*\]\(https?:\/\/[^)\n]*(?:\)|$)/g,' '),lines=[];
+  const protectedFree=content.normalize('NFKC').replace(/```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|\|\|[\s\S]*?(?:\|\||$)|!?\[[^\]\n]*\]\((?:https?:\/\/|www\.)[^)\n]*(?:\)|$)/gi,' '),lines=[];
   for(const line of protectedFree.split('\n')){if(/^\s*>>>/.test(line))break;if(!/^\s*>/.test(line))lines.push(line);}
-  return lines.join(' ').replace(/https?:\/\/\S+/g,' ').trim();
+  return lines.join(' ')
+    .replace(/(?:https?:\/\/|www\.|discord\.gg\/|discord(?:app)?\.com\/(?:channels|invite)\/)\S+|<(?:(?:a?:[\w]+|t):\d+(?::[tTdDfFR])?|\/[^>\n]+:\d+)>|(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+/giu,' ')
+    .replace(/\s+/g,' ').trim();
 }
 export function requestSource(content){
   let source=rollText(content);if(!source)return null;
@@ -23,13 +26,13 @@ export function requestSource(content){
   if(!source||nonRollWords.test(source))return null;
   return source;
 }
-const requests=['お願い','お願いします','おねがい','おねがいします','よろしく','頼む','たのむ','ください','下さい','くれ','くれる','もらえる','ちょうだい','ほしい','欲しい','ほしいです','欲しいです','ほしいな','欲しいな','ね','して','する','します',...roots,
+const requests=[...quickRequests,'お願い','お願いします','おねがい','おねがいします','よろしく','頼む','たのむ','ください','下さい','くれ','くれる','もらえる','ちょうだい','ほしい','欲しい','ほしいです','欲しいです','ほしいな','欲しいな','ね','して','する','します',...roots,
   '振る','ふる','フル','振ります','ふります','回す','まわす','転がす','ころがす','roll','please'];
 // Chat cheers such as いけ！1d100 are clear requests when only the formula follows; それ/これ stay ambiguous ("それは1d100").
 const cheers=['いけ','行け','いっけ','いけー','いっけー','いけぇ','いっけぇ','行けー','いけいけ','おりゃー','そりゃー','うりゃー','とりゃー','えいやー','逝け','ゆけ','行くぞ','いくぞ','いくよ','行くよ','せーの','せえの','えい','えいっ','えいや','えいやっ','そりゃ','そりゃっ','おりゃ','おりゃっ','うりゃ','とりゃ','ほい','ほいっ','ほれ','くらえ','食らえ','喰らえ','どうだ','どうぞ','よし','よっしゃ','さあ','さぁ','こい','来い','でろ','出ろ','頼んだ','たのんだ','いざ','ゴー','go','ドン','どん','ぽちっ','ぽちっと','振るぞ','ふるぞ','運命の','祈って','いのって'];
-const diceWords=[...new Set([...requests,'ダイス','だいす','サイコロ','さいころ','ロール','ろーる','判定','はんてい','ダメージ','だめーじ','回復','かいふく','幸運','san','技能','目星','めぼし','聞き耳','ききみみ','図書館','としょかん','アイデア','知識','回避','応急手当','説得','信用','心理学','隠密','探索','命中','攻撃','チェック','正気度','成功判定','を','で','の','に','は','じゃあ','では','次は','今回は','ちょっと','もう一度','結果','教えて','出して',...cheers].map(word=>word.toLowerCase()))];
+const diceWords=[...new Set([...requests,'で決めよう','で決めて','できめよう','できめて','ダイス','だいす','サイコロ','さいころ','ロール','ろーる','判定','はんてい','ダメージ','だめーじ','回復','かいふく','幸運','san','技能','目星','めぼし','聞き耳','ききみみ','図書館','としょかん','アイデア','知識','回避','応急手当','説得','信用','心理学','隠密','探索','命中','攻撃','チェック','正気度','成功判定','を','で','の','に','は','じゃあ','では','次は','今回は','ちょっと','もう一度','結果','教えて','出して',...cheers].map(word=>word.toLowerCase()))];
 const saizeWords=[...new Set([...requests,'を'].map(word=>word.toLowerCase()))];
-const tails=[...cheers,...roots,'お願い','お願いします','おねがい','おねがいします','よろしく','頼む','たのむ','ください','下さい','くれ','ちょうだい','ね'];
+const tails=[...quickRequests,...cheers,...roots,'お願い','お願いします','おねがい','おねがいします','よろしく','頼む','たのむ','ください','下さい','くれ','ちょうだい','ね'];
 function compactWords(text){
   let compact=text.replace(/<@!?\d{17,20}>/g,' ').replace(/[\s,、。!！:：・/\[\]()]+/g,'').toLowerCase();
   const short=compact.replace(/[ー〜~]+$/u,'');
@@ -63,9 +66,15 @@ export function declaredRoll(source,matches){
   return quantities.some(([subject,unit])=>subject.test(label)&&unit.test(after));
 }
 
+// The same fixed verb list drives requests, self-permission and past reports.
+const verb=`(?:${roots.join('|')})`;
+const permission=new RegExp(`${verb}(?:も)?(?:いい|良い|よい|大丈夫)`,'u');
+const report=new RegExp(String.raw`(?:振った|ふった|ふりました|まわした|回した|ころがした|転がした|ロールした|ろーるした|${verb}(?:みた|くれた|もらった)|出た|出ました|だった|だっけ|でしたっけ)(?:よね|よ|ね|んだ|んだよ|んだけど|ぞ|な|わ|けど|っけ)?[。!?〜~wW笑]*$`,'u');
 export function clearlyNotRoll(source){
-  if(/[「」『』"“”]/u.test(source)||/(?:振って|ふって|回して|まわして|転がして|ころがして)(?:も)?いい|(?:振れる|ふれる|振れます|ふれます)/u.test(source))return true;
-  if(/(?:ふった|ふりました|まわした|ころがした|ロールした|ろーるした)[。!]*$/u.test(source))return true;
+  const compact=source.replace(/\s+/gu,'');
+  if(/[「」『』"“”]/u.test(source)||permission.test(compact)||report.test(compact)||/(?:振れる|ふれる|振れます|ふれます)/u.test(source))return true;
+  if(/(?:結果|出目)\s*(?:は|が|:|→)\s*[-+]?\d+(?:点|回|です|だよ)?[\s。!笑wW]*$/u.test(source))return true;
+  if(/(?:振るな|ふるな|ふらんで|振らんで|ふらず|ふりません|振り方|ふりかた|使い方|使いかた|やり方|やりかた|ってなに|って何|(?:振る|ふる)予定)/u.test(source))return true;
   if(requestSource(source))return false;
   return nonRollWords.test(source);
 }
