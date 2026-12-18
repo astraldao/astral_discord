@@ -224,7 +224,11 @@ export function createThreadMirror({client,store,authority,activity=()=>()=>{},e
   return Promise.all(jobs);
  }
  return {get busy(){return [...pending.values()].some(n=>n>0);},
-  checking(id){const link=get(id);return link?.state==='active'&&scheduled.has(`${id}/${link.revision}/catchup`);},freeze,async close(){freeze();await Promise.all([...tails.values(),...overflow.values()]);},
+  checking(id){
+   if(!scheduled.size)return false;
+   const link=store.mirrorRoutes().find(l=>l.id===id);
+   return link?.state==='active'&&scheduled.has(`${id}/${link.revision}/catchup`);
+  },freeze,async close(){freeze();await Promise.all([...tails.values(),...overflow.values()]);},
   message:m=>forMessages([m],false),remove:m=>forMessages([m],true),removeBulk:messages=>forMessages([...messages.values()],true),
   channelDelete:c=>Promise.all(store.mirrorRoutes().filter(l=>c.id===l.source||c.id===l.target).map(l=>pause(l.id,'SOURCE_MISSING'))),
   thread(t,remove=false){

@@ -121,11 +121,13 @@ test('repeated catchup controls share an active image recovery until it complete
  const file=attachment('under.png',20,10,10);f.first.attachments=map([file]);let reads=0,scans=0;
  const fetch=f.source.threads.fetchActive.bind(f.source.threads);
  f.source.threads.fetchActive=async(...args)=>{scans++;return fetch(...args);};
+ const read=f.store.mirrorLinkReader();let snapshots=0;
+ f.store.mirrorLinkReader=()=>id=>{snapshots++;return read(id);};
  const mirror=createThreadMirror({...f,readAttachment:async()=>{reads++;entered.resolve();await release.promise;return Buffer.alloc(20);}});
  const first=mirror.catchup(f.id);await entered.promise;
- assert.equal(mirror.checking(f.id),true);
+ const before=snapshots;assert.equal(mirror.checking(f.id),true);assert.equal(snapshots,before);
  const second=mirror.catchup(f.id);release.resolve();await Promise.all([first,second]);
- assert.equal(mirror.checking(f.id),false);assert.equal(reads,1);assert.equal(scans,1);
+ const after=snapshots;assert.equal(mirror.checking(f.id),false);assert.equal(snapshots,after);assert.equal(reads,1);assert.equal(scans,1);
 });
 
 test('an unavailable Discord preview releases its response and stops further probes',async()=>{

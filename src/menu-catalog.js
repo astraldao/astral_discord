@@ -1,8 +1,8 @@
 export const menuDestinations={
-  vc:{label:'VCに入る',summary:'ロビーから入室先を選ぶ',guide:'1. ロビーVCへ参加します。\n2. 「VCに入る」で入室先を選びます。\n3. 参加予告のあと、選んだVCへ移動します。\n\nロビーが分からない場合は、VC画面の案内を確認してください。'},
-  read:{label:'読み上げ',summary:'このチャンネルの投稿をVCで聞く',guide:'1. 聞きたいVCへ参加します。\n2. 読みたいテキストチャンネルで、読み上げ画面を開きます。\n3. 「このチャンネルで開始」を押します。\n\n画面を開くだけでは開始しません。一時停止・待機分の消去・停止も、読み上げ画面で操作できます。'},
+  vc:{label:'VCに入る',summary:'ロビーから入室先を選ぶ',guide:'1. ロビーVCへ参加します。\n2. 「VCに入る」で入室先を選びます。候補が多いときは「空室」「参加者あり」で絞り込めます。\n3. 参加予告のあと、選んだVCへ移動します。\n\nロビーが分からない場合は、VC画面の案内を確認してください。'},
+  read:{label:'読み上げ',summary:'このチャンネルの投稿をVCで聞く',guide:'1. 聞きたいVCへ参加します。\n2. 読みたいテキストチャンネルで、読み上げ画面を開きます。\n3. 「そのまま開始」か「チャット向けで開始」を押します。チャット向けはリンクやコードなどを短く読みます。\n\n画面を開くだけでは開始しません。一時停止・待機分の消去・停止も、読み上げ画面で操作できます。'},
   game:{label:'ゲーム',summary:'ゲームを選ぶ・続きを遊ぶ',guide:'「ゲーム」から遊びたいものを選びます。進行中のブラックジャックがあれば「続きから遊ぶ」で戻れます。\n\nチップを使うゲームや、チップを渡す操作もここから開けます。'},
-  calendar:{label:'予定表',summary:'このチャンネルの共有予定を見る',guide:'1. 「予定表」で、このチャンネルに共有された予定表を選びます。\n2. 「週間」「今日から30日」などに切り替えて、予定を確認できます。\n3. 日付や予定を選ぶと、時刻・場所・説明が開きます。\n\n「検索・取り出し」で予定を探したり、ICSファイルを保存したりできます。予定の追加・共有は管理者が /admin から操作します。'},
+  calendar:{label:'予定表',summary:'このチャンネルの共有予定を見る',guide:'1. 「予定表」で、直近の予定か、このチャンネルの共有予定表を選びます。\n2. 「週間」「今日から30日」や、操作欄の「明日」「今週末」で絞り込めます。\n3. 日付や予定を選ぶと、時刻・場所・説明が開きます。\n\n「検索・取り出し」で予定を探したり、ICSファイルを保存したりできます。予定の追加・共有は管理者が /admin から操作します。'},
   workshop:{label:'画像工房',summary:'画像を絵文字・スタンプ・共有用に整形',guide:'1. 「画像を選ぶ」からPNG・JPEGを1枚アップロードします。\n2. 用途と、全体を残すか切り抜く位置を選びます。\n3. 「画像を作成」で完成画像を確認し、添付を保存します。\n\n4MiB・約400万画素以内。完成画像は本人だけに表示し、サーバーへの自動登録や公開投稿は行いません。'},
   profile:{label:'自分の読み方',summary:'名前をどう読み上げるか設定する',guide:'「自分の読み方」で、名前の読み方を入力して保存します。VC入室時の音声告知に使われる設定です。\n\n個人設定は本人だけが変更できます。'},
   wallet:{label:'自分のチップ',summary:'残高と利用履歴を確認する',guide:'「自分のチップ」で、残高や「チップの履歴」を確認できます。\n\n「チップを渡す」から、相手と枚数を確認して譲渡できます。'},
@@ -50,7 +50,7 @@ export function menuHelpViews(topic){
 // Keep runtime guidance to three booleans; no arbitrary service state enters a card.
 export function menuCapabilities(value){
   const raw=value??{};
-  return Object.fromEntries(['readingEnabled','diceEnabled','diceFullContent'].filter(key=>typeof raw[key]==='boolean').map(key=>[key,raw[key]]));
+  return Object.fromEntries(['readingEnabled','diceEnabled','diceFullContent','entryPending','readingOwned','readingPaused'].filter(key=>typeof raw[key]==='boolean').map(key=>[key,raw[key]]));
 }
 export function menuCapabilityNote(topic,value){
   const state=menuCapabilities(value);

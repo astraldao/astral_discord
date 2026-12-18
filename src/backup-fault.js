@@ -24,6 +24,7 @@ export function backupInfo(value){
   for(const [key,max] of [['parts',256],['activePart',256],['moras',12],['elapsedMs',3600000],['idleMs',3600000],['warmupStepMs',3600000],['timerLateMs',3600000],['warmupCpuMs',3600000],['synthesisCpuMs',3600000],['firstAudioCpuMs',3600000],['threads',4],['configuredThreads',4],['protocol',3],['frameStart',3750],['frameEnd',3750],['framesTotal',3750],['framesDone',3750],['warmupParts',256]])if(Number.isInteger(value[key])&&value[key]>=0&&value[key]<=max)info[key]=value[key];
   return info;
 }
+export const backupFaultMessage=error=>error instanceof BackupFault&&Object.hasOwn(messages,error.code)?messages[error.code]:null;
 export function backupFault(error,code,info){const fault=error instanceof BackupFault?error:new BackupFault(Object.hasOwn(messages,code)?code:'PLAYBACK');if(info)fault.info={...backupInfo(info),...backupInfo(fault.info)};return fault;}
 export const backupFailure=error=>{const fault=backupFault(error,'PLAYBACK');return {code:fault.code,message:fault.message,...(fault.info?{info:backupInfo(fault.info)}:{})};};
 export const safeBackupFailure=value=>value&&Object.hasOwn(messages,value.code)?backupFailure(backupFault(null,value.code,value.info)):null;

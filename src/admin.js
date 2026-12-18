@@ -46,10 +46,10 @@ export function changeSettings(c,action,value) {
   } else throw new Error('不明な設定操作です。');
   validateSettings(c);
 }
+const on=value=>value?'ON':'OFF';
 export function settingChangeDescription(before,action,value){
   const after=structuredClone(before);changeSettings(after,action,value);
   const arrow=(label,a,b)=>`**${label}** ${a} → ${b}`;
-  const on=value=>value?'ON':'OFF';
   if(action==='lobby')return arrow('ロビーVC',before.lobbyId?`<#${before.lobbyId}>`:'未設定',`<#${after.lobbyId}>`);
   if(['add','remove'].includes(action))return `${arrow('入室先VC',`${before.targetIds.length}件`,`${after.targetIds.length}件`)}\n対象 <#${value}>`;
   if(action==='seconds'||action==='volume')return arrow(action==='seconds'?'待機時間':'音量',`${before[action]}${action==='seconds'?'秒':'%'}`,`${after[action]}${action==='seconds'?'秒':'%'}`);
@@ -95,10 +95,10 @@ export function adminScreen(s,c,channelName=id=>id,note='') {
     components=[row(button(s,'save',destructive?'削除を確定':'変更を保存',destructive?ButtonStyle.Danger:ButtonStyle.Primary),button(s,`nav-${s.view}`,'変更せず戻る'))];
   } else if(s.view==='home') {
     const missing=[...(!c.lobbyId?['ロビーVC']:[]),...(!c.targetIds.length?['入室先VC']:[])];
-    description=missing.length?`**初期設定が必要です**\n${missing.join('・')}を「VC設定」から登録してください。`:'**よく使う操作**\n予定表・Botの更新は下のボタンから、再起動などは選択欄から開けます。';
+    description=missing.length?`**初期設定が必要です**\n${missing.join('・')}を「VC設定」から登録してください。`:`**ロビー** <#${c.lobbyId}> · 入室先 ${c.targetIds.length}件 · 待機 ${c.seconds}秒\n**音声告知** ${on(c.voice)} · **ダイス** ${on(c.chatDice!==false)}`;
     description+='\n\n設定名から直接開くか、カテゴリで絞り込めます。\n手順は「全機能の操作ガイド」で確認できます。';
     components=[
-      row(button(s,missing.length?'nav-vc':'open-schedule',missing.length?'VC設定をはじめる':'予定表',ButtonStyle.Primary),button(s,'open-updates','バージョン管理')),
+      row(button(s,missing.length?'nav-vc':'open-schedule',missing.length?'VC設定をはじめる':'予定表',ButtonStyle.Primary),button(s,'open-updates','バージョン管理'),button(s,'diagnose','動作診断')),
       row(new StringSelectMenuBuilder().setCustomId(`admin:${s.id}:destination`).setPlaceholder('設定名・目的から直接開く').addOptions(...adminDestinations.map(d=>({label:`${d.categoryLabel} / ${d.label}`,description:d.description,value:d.action})),{label:'全機能の操作ガイド',description:'準備・手順・反映のタイミングから探す',value:'nav-guides'})),
       row(new StringSelectMenuBuilder().setCustomId(`admin:${s.id}:category`).setPlaceholder('カテゴリから絞って探す').addOptions(...adminCategories.map(c=>({value:c.id,label:c.label,description:c.description})))),
       row(menuHomeButton()),
@@ -265,14 +265,19 @@ export function createAdminController({settings,guild,refreshPanel,changed,pendi
         if(!await beforeRequest())throw new Error('画面の期限または管理者権限が変わりました。/admin から開き直してください。');
         s.jevResult=safeJevProbe(result);s.jevConfig=safeDiceJudgeState(jevTest.snapshot());if(s.diagnostics?.dice)s.diagnostics.dice.judge=s.jevConfig;
       }
+      else if(action==='diagnostics-issues'){
+        if(!diagnosticActions(s).some(option=>option.value===action))throw new Error('動作診断の選択欄から表示を選んでください。');
+        s.diagnosticTab='channels';s.issuesOnly=true;s.page=0;
+      }
       else if(action.startsWith('diagnostics-tab-')){
-        const tab=action.slice('diagnostics-tab-'.length);if(s.view!=='diagnostics'||!s.diagnostics||!Object.hasOwn(diagnosticTabs,tab))throw new Error('動作診断の選択欄から表示を選んでください。');s.diagnosticTab=tab;s.page=0;
+        const tab=action.slice('diagnostics-tab-'.length);if(s.view!=='diagnostics'||!s.diagnostics||!Object.hasOwn(diagnosticTabs,tab))throw new Error('動作診断の選択欄から表示を選んでください。');s.diagnosticTab=tab;delete s.issuesOnly;s.page=0;
       }
       else if(action==='diagnostics-prev'||action==='diagnostics-next'){
         if(s.view!=='diagnostics'||s.diagnosticTab!=='channels'||!s.diagnostics)throw new Error('VC・権限の一覧から操作してください。');s.page+=action==='diagnostics-prev'?-1:1;
       }
       else if(action==='diagnostics-help'){if(s.view!=='diagnostics'||!s.diagnostics)throw new Error('動作診断から対処の手順を開いてください。');s.view='diagnostics-help';}
-      else if(action==='diagnose'){if(!diagnose)throw new Error('診断を利用できません。');const result=await diagnose();sessions.get(s.id,s.userId);if(!await access(interaction))throw new Error('管理者権限がありません。');s.diagnostics=result;s.view='diagnostics';s.page=0;}
+      else if(action==='diagnose'){if(!diagnose)throw new Error('診断を利用できません。');const result=await diagnose();sessions.get(s.id,s.userId);if(!await access(interaction))throw new Error('管理者権限がありません。');if(!['diagnostics','diagnostics-help'].includes(s.view)){delete s.diagnosticTab;delete s.issuesOnly;s.page=0;}
+        s.diagnostics=result;s.view='diagnostics';}
       else if(action.endsWith('-prev') || action.endsWith('-next'))s.page+=action.endsWith('-prev')?-1:1;
       else if(action==='install-panel'){await refreshPanel(true);note='✓ パネルを設置・更新しました。';}
       else if(action==='save')note=await save(s,interaction,true);

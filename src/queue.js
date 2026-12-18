@@ -46,7 +46,7 @@ export class SerialQueue {
   }
 }
 
-export function canEnter(channel, member, bot, lobbyId, targets) {
+export function canEnter(channel, member, bot, lobbyId, targets, counts) {
   const listed=Array.isArray(targets) ? targets.includes(channel?.id) : channel?.parentId === targets;
   if (!channel || channel.type !== 2 || channel.id === lobbyId || !listed) return false;
   const memberPermissions = channel.permissionsFor(member);
@@ -56,5 +56,5 @@ export function canEnter(channel, member, bot, lobbyId, targets) {
   const has = (permissions, bits) => permissions?.has(bits) === true;
   return has(memberPermissions, [1024n])
     && has(botPermissions, [1024n, 1048576n, 16777216n, 2048n, 16384n])
-    && (!channel.userLimit || channel.members.filter(m => !m.user.bot).size < channel.userLimit);
+    && (!channel.userLimit || (counts ? counts.get(channel.id)??0 : channel.members.filter(m => !m.user.bot).size) < channel.userLimit);
 }

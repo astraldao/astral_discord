@@ -47,6 +47,14 @@ function clearSearch(s,restorePage=false){
   const page=restorePage&&s.searchReturn?.scope===searchScope(s)?s.searchReturn.page:0;
   delete s.query;delete s.searchReturn;if(restorePage)s.page=page;
 }
+function applySearch(s,value,today){
+  const query=scheduleQuery(value,today);
+  if(query){
+    if(!s.query)s.searchReturn={scope:searchScope(s),page:s.page??0};
+    s.query=query;s.page=0;
+  }else clearSearch(s,!!s.query);
+  s.view='list';
+}
 const clearRange=s=>{delete s.period;delete s.rangeStart;delete s.rangeEnd;};
 const chooseRange=(s,period,range)=>{Object.assign(s,{period,...range,month:range.rangeStart.slice(0,7),page:0});delete s.date;clearSearch(s);};
 const viewOptions=[{value:'month-calendar',label:'月カレンダー',description:'月全体の配置と前後の月を画像で見る'},{value:'month-list',label:'月の一覧',description:'予定名・時刻を文字で読む（スマホにも）'},{value:'week',label:'週間',description:'日曜日から土曜日の予定を見る'},{value:'upcoming',label:'今日から30日',description:'今日を含む30日分をまとめて見る'}];
@@ -91,7 +99,7 @@ export function scheduleScreen(s,store,note=''){
       if(!e)throw new ScheduleError('予定が削除されています。一覧から開き直してください。');
       const selected=selectedScheduleEvents(c,s),index=selected.findIndex(v=>v.id===e.id),stage=s.colorStage;if(!stage||stage.calendarId!==c.id||stage.eventId!==e.id||stage.revision!==e.revision||stage.turn!==s.turn)s.colorStage={calendarId:c.id,eventId:e.id,revision:e.revision,turn:s.turn};
       m=payload(`📅  ${safe(e.title)}`,`${intro}**${dateLabel(e)} · ${e.date.slice(0,4)}年**\n**${eventTime(e)}** · 日本時間${e.color?`\n${scheduleColors[e.color].emoji} ${scheduleColors[e.color].label}`:''}\n\n${index>=0?`表示範囲の ${index+1}/${selected.length}件目`:'この予定は現在の一覧の表示条件外です。'}`,{components:[
-        row(...(admin?[button(s,'edit-event','予定を編集',ButtonStyle.Primary)]:[]),button(s,'list','一覧へ戻る')),
+        row(...(admin?[button(s,'edit-event','予定を編集',ButtonStyle.Primary)]:[]),button(s,'list','一覧へ戻る'),...(s.viaMenu?[new ButtonBuilder().setCustomId('menu:calendar').setLabel('予定表を選ぶ').setStyle(ButtonStyle.Secondary)]:[])),
         row(button(s,'event-prev','前の予定').setDisabled(index<=0),button(s,'event-next','次の予定').setDisabled(index<0||index===selected.length-1)),
         actionPicker(`schedule:${s.id}:${s.turn}:actions`,scheduleActions(s,c),'予定の操作を選ぶ'),
         ...(admin?[row(new StringSelectMenuBuilder().setCustomId(`schedule:${s.id}:${s.turn}:event-color`).setPlaceholder('予定の色を選ぶ').addOptions({label:'自動（予定名で決まる）',value:'auto',default:!e.color},...Object.entries(scheduleColors).map(([value,color])=>({label:color.label,emoji:color.emoji,value,default:value===e.color}))))]:[]),
@@ -121,8 +129,8 @@ export function scheduleScreen(s,store,note=''){
       const lines=stage.inputs.map((input,n)=>`${n+1}. ${input.date}`).join('\n');
       m=payload('📅  追加する予定を確認',`${intro}**${safe(stage.title)} · ${stage.label} · 追加 ${stage.inputs.length}件**\n${eventTime(stage.source)} · 日本時間${stage.source.place?`\n場所：${safe(stage.source.place)}`:''}\n\n${lines}\n\n元の予定は追加件数に含めません。${stage.overlaps?`\n既存の予定と日付・時刻が重なる候補が **${stage.overlaps}件** あります。重複して追加しないか確認してください。`:''}\nこの日付を独立した予定としてまとめて保存します。あとから自動では増やしません。`,{components:[row(button(s,'repeat-save',`この${stage.inputs.length}件を追加`,ButtonStyle.Primary),button(s,'repeat-settings','条件を変更')),row(button(s,'event-back','追加せず戻る'))]});
     }else if(s.view==='tools'){
-      const events=selectedScheduleEvents(c,s),scope=s.query?`検索「${safe(s.query)}」· 全期間`:hasRange(s)?`${s.period==='week'?'週間':'今日から30日'} · ${rangeLabel(s)}`:s.date?`${s.date} の予定`:`${monthName(s.month)} の予定`;
-      m=payload(admin?'📅  予定の検索・整理':'📅  検索・取り出し',`${intro}**${safe(c.title)}**\n${scope} · **${events.length}件**\n\n予定名・場所・説明を全期間から検索できます。\n日付:2026/10/17、月:2026/10、期間:2026/10/25〜2026/11/07 で絞り込めます。スペースで検索語を追加できます。\nカレンダーファイルは、この範囲の全ページの予定を含みます。端末へ保存し、対応アプリで読み込んでください。自動同期はしません。${admin?'\n\n「整理・復元」で、日付の一括移動・変更履歴・時間の重なりを確認できます。':''}`,{components:[
+      const events=selectedScheduleEvents(c,s),scope=s.query?`検索「${safe(s.query)}」${/(?:^| )(?:月|日付|期間):/u.test(s.query)?'':' · 全期間'}`:hasRange(s)?`${s.period==='week'?'週間':'今日から30日'} · ${rangeLabel(s)}`:s.date?`${s.date} の予定`:`${monthName(s.month)} の予定`;
+      m=payload(admin?'📅  予定の検索・整理':'📅  検索・取り出し',`${intro}**${safe(c.title)}**\n${scope} · **${events.length}件**\n\n予定名・場所・説明を全期間から検索できます。\n日付:明日、月:来月、期間:今週末 などに検索語を追加できます。\n例　期間:来週 卓 ／ 期間:2026/10/25〜2026/11/07\nカレンダーファイルは、この範囲の全ページの予定を含みます。端末へ保存し、対応アプリで読み込んでください。自動同期はしません。${admin?'\n\n「整理・復元」で、日付の一括移動・変更履歴・時間の重なりを確認できます。':''}`,{components:[
         row(button(s,'search','予定を検索',ButtonStyle.Primary),button(s,'list',s.query?'検索結果へ':'一覧へ戻る')),
         ...(scheduleActions(s,c).length?[actionPicker(`schedule:${s.id}:${s.turn}:actions`,scheduleActions(s,c),'保存・管理の操作を選ぶ')]:[]),
       ]});
@@ -154,7 +162,7 @@ export function scheduleScreen(s,store,note=''){
       const body=textView||s.date?details:(p.items.length?'予定を選ぶと、時刻・場所・説明を確認できます。':'');
       const selectedView=range?s.period:s.display==='list'?'month-list':'month-calendar';
       const navigation=s.query?[button(s,'search','検索語を変える'),button(s,'search-clear','検索を解除')]:s.period==='week'?[button(s,'week-prev','前の週').setDisabled(shiftScheduleWeek(s.rangeStart,-1).rangeStart===s.rangeStart),button(s,'week-current','今週'),button(s,'week-next','次の週').setDisabled(shiftScheduleWeek(s.rangeStart,1).rangeStart===s.rangeStart)]:s.period==='upcoming'?[button(s,'upcoming-current','今日から更新')]:[button(s,'month-prev','前の月').setDisabled(s.month==='2000-01'),button(s,'month-current','今月'),button(s,'month-next','次の月').setDisabled(s.month==='2099-12')];
-      m=payload(`📅  ${safe(c.title)} · ${s.query?'予定の検索':range?s.period==='week'?'週間':'今日から30日':`${monthName(s.month)}${day}`}`,`${textView?intro:''}${s.query?`検索「${safe(s.query)}」· 全期間 · **${all.length}件**\n\n`:range?`**${rangeLabel(s)} · ${all.length}件**${s.period==='upcoming'?'\n表示開始日を含む最大30日分です。':''}\n\n`:''}${body||empty}\n\n表示 ${p.items.length}件 / 全${all.length}件 · 日本時間${p.count>1?` · ${s.page+1}/${p.count}ページ`:''}`,{components:[
+      m=payload(`📅  ${safe(c.title)} · ${s.query?'予定の検索':range?s.period==='week'?'週間':'今日から30日':`${monthName(s.month)}${day}`}`,`${textView?intro:''}${s.query?`検索「${safe(s.query)}」${/(?:^| )(?:月|日付|期間):/u.test(s.query)?'':' · 全期間'} · **${all.length}件**\n\n`:range?`**${rangeLabel(s)} · ${all.length}件**${s.period==='upcoming'?'\n表示開始日を含む最大30日分です。':''}\n\n`:''}${body||empty}\n\n表示 ${p.items.length}件 / 全${all.length}件 · 日本時間${p.count>1?` · ${s.page+1}/${p.count}ページ`:''}`,{components:[
         row(new StringSelectMenuBuilder().setCustomId(`schedule:${s.id}:${s.turn}:period`).setPlaceholder('表示を切り替える').addOptions(...viewOptions.map(option=>({...option,default:!s.query&&option.value===selectedView})))),
         ...(p.items.length?[row(new StringSelectMenuBuilder().setCustomId(`schedule:${s.id}:${s.turn}:event`).setPlaceholder(s.date&&!s.query?'この日の予定を開く':'予定の詳細を開く').addOptions(...p.items.map(e=>({label:e.title,value:e.id,description:`${scheduleInputDate(e)} · ${eventTime(e)}`}))))]:[]),
         row(...navigation),
@@ -177,7 +185,7 @@ function modal(s,kind,store,today){
   if(kind==='event')m.addComponents(input('title','予定名',80,s.eventDraft?.title??e?.title??''),input('date','日付 YYYY/MM/DD（終日は〜で範囲・最大31日）',21,s.eventDraft?.date??(e?scheduleInputDate(e):defaultDate)),input('time','日本時間 HH:MM-HH:MM（終了が早い場合は翌日）',20,s.eventDraft?.time??(e?.start===null||!e?'':`${clock(e.start)}${e.end===null?'':`-${clock(e.end)}`}`),false),input('place','場所・VC・リンク（任意）',100,s.eventDraft?.place??e?.place??'',false),input('description','説明（任意）',500,s.eventDraft?.description??e?.description??'',false,true));
   else if(kind==='bulk-days')m.addComponents(input('value','後へ移動は7、前へ移動は-7（前後365日まで）',4,String(s.bulk.days)));
   else if(kind==='repeat-count')m.addComponents(input('value','元の予定を除く追加件数（1〜26）',2,String(s.repeat.count)));
-  else if(kind==='search'){const field=input('value','検索語（空欄で解除・スペースで絞り込み）',80,s.query??'',false);field.components[0].setPlaceholder('例：日付:2026/10/17 / 期間:2026/10/25〜2026/11/07 卓');m.addComponents(field);}
+  else if(kind==='search'){const field=input('value','検索語（空欄で解除・スペースで絞り込み）',80,s.query??'',false);field.components[0].setPlaceholder('日付:明日 / 期間:来週 卓 / 月:来月 / 期間:2026/10/25〜2026/11/07');m.addComponents(field);}
   else if(kind==='recover')m.addComponents(input('value','この予定表の投稿URL',200));
   else if(kind==='navigate')m.addComponents(input('value','表示月（YYYY/MM）',7,s.month));
   else if(kind==='day')m.addComponents(input('value','日付（YYYY/MM/DD）',10,defaultDate));
@@ -186,7 +194,11 @@ function modal(s,kind,store,today){
 }
 export function createScheduleController({guild,store,now=()=>Date.now(),readImport=readScheduleAttachment,sharedAccess=i=>sharedScheduleAccess(guild,i),refreshShared,access=async(i,admin)=>{const member=await guild.members.fetch({user:i.user.id,force:true}),channel=await guild.channels.fetch(i.channelId,{force:true});if(!channel?.permissionsFor(member)?.has(P.ViewChannel)||admin&&!member.permissions.has(P.Administrator))throw new ScheduleError(admin?'管理者権限がありません。':'このチャンネルでは予定表を閲覧できません。');}}){
   const sessions=new GameSessions(now);let refreshTail=Promise.resolve(),importing=false,nextImport=0;
-  const menuAccess=async(i,s)=>{if(s?.viaMenu)await sharedAccess(i);};
+  const authorize=async(i,admin,viaMenu)=>{
+    const grant=await access(i,admin);
+    // The network runtime already checks channel visibility and message history for a viewer.
+    if(viaMenu)return grant?.channel&&grant.bot?grant:sharedAccess(i);
+  };
   const get=(id,i)=>{let s;try{s=sessions.get(id,i.user.id);}catch{throw new ScheduleError('この画面は終了しています。閲覧用は元の予定表の「カレンダーを開く」から、管理用は予定表を開き直してください。');}if(s.channelId!==i.channelId)throw new ScheduleError('元のチャンネルから操作してください。');if(s.scope==='viewer'){const p=store.publication(s.publicationId);if(p.status!=='ready'||p.channelId!==i.channelId||p.calendarId!==s.calendarId)throw new ScheduleError('この予定表は公開されていません。');}return s;};
   const channelFor=async id=>{const c=await guild.channels.fetch(id,{force:true}),me=await guild.members.fetchMe({force:true});if((c?.guildId??c?.guild?.id)!==guild.id||c?.type!==ChannelType.GuildText||!c.permissionsFor(me)?.has([P.ViewChannel,P.SendMessages,P.EmbedLinks,P.ReadMessageHistory,P.AttachFiles]))throw new ScheduleError('送信先とBotの閲覧・送信・埋め込み・履歴・ファイル添付権限を確認してください。');return c;};
   async function ack(i){if(i.deferred||i.replied)return;if(i.message?.flags?.has(MessageFlags.Ephemeral))await i.deferUpdate();else await i.deferReply({flags:MessageFlags.Ephemeral});}
@@ -223,17 +235,27 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
     delete s.form;delete s.deleteStage;delete s.publishStage;delete s.cancelRevision;delete s.unpublishStage;delete s.repeat;delete s.repeatStage;delete s.importStage;delete s.importPage;delete s.importIndex;delete s.bulk;delete s.bulkStage;delete s.restoreStage;delete s.conflictReport;delete s.historyClearStage;s.turn++;
     s.today=new Date(now()+9*3600000).toISOString().slice(0,10);if(s.period==='upcoming'){const range=scheduleUpcoming(s.today);if(!s.query&&range.rangeStart!==s.rangeStart)s.page=0;Object.assign(s,range,{month:range.rangeStart.slice(0,7)});}return scheduleScreen(s,store,note);
   }
-  async function open(i,admin=true,pubId,viaMenu=false){try{await ack(i);await access(i,admin);if([...sessions.sessions.values()].some(s=>s.userId===i.user.id&&s.busy))throw new ScheduleError('前の操作を処理中です。');const previous=admin?sessions.resume(i.user.id,i.channelId,s=>s.scope==='admin'):null;if(previous){await i.editReply(resumedScreen(previous));return;}let p;if(!admin){
+  async function open(i,admin=true,pubId,viaMenu=false,highlight){try{await ack(i);const grant=await authorize(i,admin,viaMenu);if([...sessions.sessions.values()].some(s=>s.userId===i.user.id&&s.busy))throw new ScheduleError('前の操作を処理中です。');const previous=admin?sessions.resume(i.user.id,i.channelId,s=>s.scope==='admin'):null;if(previous){await i.editReply(resumedScreen(previous));return;}let p;if(!admin){
       p=store.publication(pubId);if(p.status!=='ready'||p.channelId!==i.channelId||!viaMenu&&i.message?.id!==p.messageId)throw new ScheduleError('このチャンネルの予定表から開いてください。');
-      if(viaMenu){const {channel,bot}=await sharedAccess(i);await sharedScheduleMessage(channel,bot,p);await sharedAccess(i);const latest=store.publication(pubId);if(latest.status!=='ready'||latest.channelId!==i.channelId||latest.calendarId!==p.calendarId||latest.messageId!==p.messageId)throw new ScheduleError('共有の状態が変わりました。メニューから開き直してください。');p=latest;}
-    }const s=sessions.create(i.user.id);Object.assign(s,{scope:admin?'admin':'viewer',readOnly:admin&&store.readOnly===true,viaMenu,channelId:i.channelId,guildId:guild.id,turn:0,today:new Date(now()+9*3600000).toISOString().slice(0,10),month:p?.month??currentScheduleMonth(now()),view:admin?'home':'list',...(p?{calendarId:p.calendarId,publicationId:p.id}:{})});await i.editReply(scheduleScreen(s,store));}catch(e){await error(i,e);}}
+      if(viaMenu){const {channel,bot}=grant;await sharedScheduleMessage(channel,bot,p);await sharedAccess(i);const latest=store.publication(pubId);if(latest.status!=='ready'||latest.channelId!==i.channelId||latest.calendarId!==p.calendarId||latest.messageId!==p.messageId)throw new ScheduleError('共有の状態が変わりました。メニューから開き直してください。');p=latest;}
+    }
+    let focus;
+    if(viaMenu&&highlight){
+      const calendar=store.calendar(p.calendarId);
+      const event=calendar.events.find(e=>e.id===highlight.id&&e.revision===highlight.revision);
+      if(!event||highlight.publicationId!==p.id)throw new ScheduleError('この予定が変更されました。メニューの「予定表」から選び直してください。');
+      const month=event.date.slice(0,7);
+      const index=eventsFor(calendar,month).findIndex(e=>e.id===event.id);
+      focus={view:'event',eventId:event.id,month,page:Math.floor(index/8),display:'list'};
+    }
+    const s=sessions.create(i.user.id);Object.assign(s,{scope:admin?'admin':'viewer',readOnly:admin&&store.readOnly===true,viaMenu,channelId:i.channelId,guildId:guild.id,turn:0,today:new Date(now()+9*3600000).toISOString().slice(0,10),month:p?.month??currentScheduleMonth(now()),view:admin?'home':'list',...(p?{calendarId:p.calendarId,publicationId:p.id}:{}),...focus});await i.editReply(scheduleScreen(s,store));}catch(e){await error(i,e);}}
   async function handle(i){if(i.customId.startsWith('schedule:panel:')){await open(i,false,i.customId.slice(15));return;}let s,locked=false;try{
     const [,id,turn,incoming,token]=i.customId.split(':');s=get(id,i);let action=incoming;if(s.busy)throw new ScheduleError('前の操作を処理中です。');s.busy=true;locked=true;
     if(action==='actions'){action=selectedAction(i.values,scheduleActions(s,store.calendar(s.calendarId)));if(!action)throw new ScheduleError('この画面の操作一覧から選び直してください。');}
-    const forms=['new-calendar','rename','new-event','edit-event','edit-month','recover','month-jump','day-jump','search','copy-event','repeat-count','bulk-days','import'];if(!forms.includes(action))await ack(i);await access(i,s.scope==='admin');await menuAccess(i,s);get(id,i);if(String(s.turn)!==turn)throw new ScheduleError('古い画面です。元のメニューから開き直してください。');
-    const admin=s.scope==='admin',readonly=['list','event','event-prev','event-next','export-event','days','days-date','days-toggle','days-prev','days-next','days-month-prev','days-month-next','days-month-current','period','week-prev','week-next','week-current','upcoming-current','month-prev','month-next','month-current','month-jump','day-jump','day-today','day-clear','display','prev','next','tools','export','search','search-clear'];if(!admin&&!readonly.includes(action)&&!(action==='form'&&['navigate','day','search'].includes(s.form?.kind)))throw new ScheduleError('予定表の編集は管理者専用です。');
+    const forms=['new-calendar','rename','new-event','edit-event','edit-month','recover','month-jump','day-jump','search','copy-event','repeat-count','bulk-days','import'];if(!forms.includes(action))await ack(i);await authorize(i,s.scope==='admin',s.viaMenu);get(id,i);if(String(s.turn)!==turn)throw new ScheduleError('古い画面です。元のメニューから開き直してください。');
+    const admin=s.scope==='admin',readonly=['list','event','event-prev','event-next','export-event','days','days-date','days-toggle','days-prev','days-next','days-month-prev','days-month-next','days-month-current','period','week-prev','week-next','week-current','upcoming-current','month-prev','month-next','month-current','month-jump','day-jump','day-today','day-tomorrow','weekend','day-clear','display','prev','next','tools','export','search','search-clear'];if(!admin&&!readonly.includes(action)&&!(action==='form'&&['navigate','day','search'].includes(s.form?.kind)))throw new ScheduleError('予定表の編集は管理者専用です。');
     if(s.readOnly&&!readonly.includes(action)&&!['home','calendar','sharing','publish','channel','send','publications','publication','refresh-posts','edit-month','recover','cancel-pending','confirm-cancel','publication-back','unpublish','confirm-unpublish'].includes(action)&&!(action==='form'&&['navigate','day','search','month','recover'].includes(s.form?.kind)))throw new ScheduleError('予定の編集はメインサーバーで行ってください。');
-    const check=async()=>{await access(i,admin);await menuAccess(i,s);if(get(id,i)!==s)throw new ScheduleError('操作画面が変更されました。予定表を開き直してください。');};let note='',download=false,downloadEventId=null;
+    const check=async()=>{await authorize(i,admin,s.viaMenu);if(get(id,i)!==s)throw new ScheduleError('操作画面が変更されました。予定表を開き直してください。');};let note='',download=false,downloadEventId=null;
     const importCheck=async stage=>{await check();if(s.importStage!==stage||!['import-preview','import-detail'].includes(s.view)||stage.calendarId!==s.calendarId)throw new ScheduleError('取り込みの確認画面が変更されました。ファイルを選び直してください。');};
     if(action==='import'){
       if(!['tools','import-preview','import-detail'].includes(s.view))throw new ScheduleError('検索・取り出しから操作してください。');
@@ -258,10 +280,7 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
         if(s.view!=='bulk-select'||s.bulk?.id!==f.bulkId)throw new ScheduleError('移動対象を選び直してください。');bulkCandidates(s,store.calendar(s.calendarId));const value=i.fields.getTextInputValue('value').trim();if(!/^[+-]?[1-9]\d{0,2}$/.test(value)||Math.abs(Number(value))>365)throw new ScheduleError('日数は0以外の前後365日以内で入力してください。');s.bulk.days=Number(value);
       }
       else if(f.kind==='search'){
-        const query=scheduleQuery(i.fields.getTextInputValue('value'));
-        if(query){if(!s.query)s.searchReturn={scope:searchScope(s),page:s.page??0};s.query=query;s.page=0;}
-        else clearSearch(s,!!s.query);
-        s.view='list';
+        applySearch(s,i.fields.getTextInputValue('value'),new Date(now()+9*3600000).toISOString().slice(0,10));
       }
       else if(f.kind==='import'){
         if(!['tools','import-preview','import-detail'].includes(s.view))throw new ScheduleError('ファイル選択から操作してください。');
@@ -419,6 +438,11 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
       if(s.view!=='list'||s.period!=='upcoming'||s.query)throw new ScheduleError('今日から30日の表示から操作してください。');
       s.today=new Date(now()+9*3600000).toISOString().slice(0,10);chooseRange(s,'upcoming',scheduleUpcoming(s.today));
     }
+    else if(action==='day-tomorrow'||action==='weekend'){
+      if(s.view!=='list'||s.query)throw new ScheduleError('予定の一覧から操作してください。');
+      s.today=new Date(now()+9*3600000).toISOString().slice(0,10);
+      applySearch(s,action==='weekend'?'期間:今週末':'日付:明日',s.today);
+    }
     else if(action==='day-today'){if(!['list','days'].includes(s.view))throw new ScheduleError('カレンダーから操作してください。');clearRange(s);clearSearch(s);delete s.dayPicker;s.view='list';s.date=new Date(now()+9*3600000).toISOString().slice(0,10);s.today=s.date;s.month=s.date.slice(0,7);s.page=0;}
     else if(action==='day-clear'){if(s.view!=='list')throw new ScheduleError('一覧から操作してください。');delete s.date;s.page=0;}
     else if(action==='display'){if(s.view!=='list')throw new ScheduleError('カレンダーから操作してください。');clearRange(s);s.display=s.display==='list'?'calendar':'list';}
@@ -489,6 +513,6 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
       message.files=[new AttachmentBuilder(scheduleExport(calendar,events,{now:now()}),{name:downloadEventId?'astral-event.ics':'astral-calendar.ics'})];
     }
     await i.editReply(message);
-  }catch(e){let recover=false;if(s){try{await access(i,s.scope==='admin');await menuAccess(i,s);get(s.id,i);recover=true;}catch{}}if(recover){try{await ack(i);let m;try{m=scheduleScreen(s,store);}catch(renderError){if(!organizeViews.has(s.view))throw renderError;s.view='organize';delete s.bulk;delete s.bulkStage;delete s.restoreStage;delete s.historyClearStage;delete s.conflictReport;m=scheduleScreen(s,store);}m.embeds[0].setDescription(`確認してください：${safe(scheduleErrorMessage(e))}\n\n${m.embeds[0].toJSON().description??''}`);await i.editReply(m);}catch{await error(i,e);}}else await error(i,e);}finally{if(locked)s.busy=false;}}
-  return {sessions,openAdmin:i=>open(i),openShared:(i,id)=>open(i,false,id,true),handle,refresh};
+  }catch(e){let recover=false;if(s){try{await authorize(i,s.scope==='admin',s.viaMenu);get(s.id,i);recover=true;}catch{}}if(recover){try{await ack(i);let m;try{m=scheduleScreen(s,store);}catch(renderError){if(!organizeViews.has(s.view))throw renderError;s.view='organize';delete s.bulk;delete s.bulkStage;delete s.restoreStage;delete s.historyClearStage;delete s.conflictReport;m=scheduleScreen(s,store);}m.embeds[0].setDescription(`確認してください：${safe(scheduleErrorMessage(e))}\n\n${m.embeds[0].toJSON().description??''}`);await i.editReply(m);}catch{await error(i,e);}}else await error(i,e);}finally{if(locked)s.busy=false;}}
+  return {sessions,openAdmin:i=>open(i),openShared:(i,id,highlight)=>open(i,false,id,true,highlight),handle,refresh};
 }

@@ -9,11 +9,11 @@ import {createBackupReader} from './backup-reader.js';
 import {createImageWorkshop} from './image-workshop-ui.js';
 import {createBannerController} from './banner-ui.js';
 import {createMainMenu} from './main-menu.js';
-import {lobbyEntryGuide} from './vc-entry-ui.js';
+import {lobbyEntryGuide,availableDestinations,destinationScreen} from './vc-entry-ui.js';
 import {createVersionController} from './version-ui.js';
 import {createUpdateCapacity} from './update-capacity.js';
 import {GatewayIntentBits, PermissionFlagsBits as P, ActionRowBuilder,
-  StringSelectMenuBuilder, MessageFlags, RESTJSONErrorCodes as DiscordError} from 'discord.js';
+  MessageFlags, RESTJSONErrorCodes as DiscordError} from 'discord.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {updateBusy} from './update-lifecycle.js';
 import {canEnter} from './queue.js';
@@ -44,7 +44,7 @@ import {createBlackjackController} from './blackjack-ui.js';
 import {createProfileController} from './profile-ui.js';
 import {TrpgStore} from './trpg-store.js';
 import {createTrpgController} from './trpg-ui.js';
-import {text,themed,themeForNamespace,polishMessage,openButton,cancelButton,countdownCard,choiceNavigation,waitingCard,personalReadingButton,menuHomeButton} from './ui.js';
+import {text,themed,themeForNamespace,polishMessage,openButton,cancelButton,countdownCard,waitingCard,menuHomeButton} from './ui.js';
 const {payload}=themed('voice');
 // Every interaction response passes through the shared button rules, including screens built outside payload().
 function polishResponses(interaction){
@@ -153,7 +153,7 @@ async function run(job) {
     try{audio?.close();}finally{finishActivity();if(pending.get(job.userId)===job)pending.delete(job.userId);}
   }
 }
-async function choose(interaction,page=0) {
+async function choose(interaction) {
   const existing=pending.get(interaction.user.id);
   if(existing && !existing.abort.signal.aborted){
     await interaction.editReply(payload('✧  入室予約があります','予約の進行状況は、最初の予約メッセージで確認できます。変更したい場合は先にキャンセルしてください。',{components:[cancelButton(existing),new ActionRowBuilder().addComponents(menuHomeButton())]}));return;
@@ -163,16 +163,9 @@ async function choose(interaction,page=0) {
   const member = await guild.members.fetch({user:interaction.user.id,force:true});
   if(c.voice&&(backupReader?.active||readingActive()))throw new EntryError('メイン・サブの読み上げ中です。開始したサーバーで停止してから入室してください。');
   if(member.voice.channelId!==c.lobbyId){await interaction.editReply(await lobbyEntryGuide({guild,member,lobbyId:c.lobbyId}));return;}
-  const choices = c.targetIds.map(id=>guild.channels.cache.get(id)).filter(channel => canEnter(channel, member, guild.members.me, c.lobbyId, c.targetIds)
-    && (!c.voice || channel.permissionsFor(guild.members.me).has(P.Speak))).sort((a,b) => a.rawPosition - b.rawPosition);
-  if (!choices.length) throw new EntryError('現在入室できるVCがありません。');
-  if (choices.length > 125) throw new EntryError('入室先VCの数を125個以下にしてください。');
-  const pages=Math.ceil(choices.length/25);
-  page=Math.max(0,Math.min(Number.isInteger(page)?page:0,pages-1));
-  const menu=new StringSelectMenuBuilder().setCustomId(`vc:select:${page}`).setPlaceholder('入室するVCを選ぶ')
-    .addOptions(choices.slice(page*25,page*25+25).map(channel=>({label:channel.name.slice(0,100),value:channel.id,
-      description:`${channel.members.filter(m=>!m.user.bot).size}${channel.userLimit?` / ${channel.userLimit}`:''}人 · ${channel.parent?.name??'カテゴリなし'}`.slice(0,100)})));
-  await interaction.editReply(payload('✦  入室先を選択',`入室できるVC **${choices.length}件**${pages>1?` · ${page+1}/${pages}ページ`:''}\n\n選ぶと参加予告が始まります。告知の終了から **${c.seconds}秒後** に入室します。`,{components:[new ActionRowBuilder().addComponents(menu),choiceNavigation(page,pages),personalReadingButton().addComponents(menuHomeButton())]}));
+  const choices=availableDestinations(guild,member,c);
+  if(choices.length>125)throw new EntryError('入室先VCの数を125個以下にしてください。');
+  await interaction.editReply(destinationScreen(choices,c.seconds,interaction.customId));
 }
 function settingsChanged() {
   revision++;
@@ -192,9 +185,9 @@ function settingsChanged() {
     await registerCommands(guild);
     densuke=createDensukeController({email:guild.id===env.GUILD_ID?env.DENSUKE_EMAIL:undefined,settings,guild});
     forumTags=createForumTagsController({guild});
-    schedule=createScheduleController({guild,store:scheduleStore,...(scheduleHub?{refreshShared:scheduleHub.refresh,access:async(i,admin)=>{if(admin){try{await globalAccess(i);}catch{throw new ScheduleError('予定表の管理・共有には、このチャンネルの閲覧権限と、メイン・操作先の両サーバーの管理者権限が必要です。');}}else await sharedScheduleAccess(guild,i);}}:{})});
+    schedule=createScheduleController({guild,store:scheduleStore,...(scheduleHub?{refreshShared:scheduleHub.refresh,access:async(i,admin)=>{if(admin){try{await globalAccess(i);}catch{throw new ScheduleError('予定表の管理・共有には、このチャンネルの閲覧権限と、メイン・操作先の両サーバーの管理者権限が必要です。');}}else return sharedScheduleAccess(guild,i);}}:{})});
     if(scheduleHub)stopScheduleRefresh=scheduleHub.register(guild.id,schedule.refresh);
-    sharedSchedules=createSharedScheduleController({guild,store:scheduleStore,openCalendar:(i,id)=>schedule.openShared(i,id)});
+    sharedSchedules=createSharedScheduleController({guild,store:scheduleStore,openCalendar:schedule.openShared});
     chipAccount=createChipAccountController({guild,wallet:gameWallets});
     four=createFourController({guild});
     rps=createRpsController({guild});
@@ -202,11 +195,14 @@ function settingsChanged() {
     casino=createCasinoController({guild,wallet:gameWallets,openWork:i=>chipTools.openWork(i)});
     blackjack=createBlackjackController({guild,wallet:gameWallets,openWallet:i=>chipAccount.openSelf(i),openTransfer:i=>chipTools.openTransfer(i),openCasual:i=>rps.open(i),openFour:i=>four.open(i),openWork:i=>chipTools.openWork(i),openCasino:(i,kind)=>casino.open(i,kind),casinoCurrent:i=>casino.current(i)});
     profile=createProfileController({store:personalReadings,guild,words:()=>settings.get().words});
-    mainMenu=createMainMenu({guild,capabilities:()=>({readingEnabled:backupEnabled,diceEnabled:settings.chatDiceEnabled,diceFullContent:client.options.intents.has(GatewayIntentBits.MessageContent)}),openVc:i=>choose(i),openRead:(i,action)=>backupReader.handle(i,action),openGame:i=>blackjack.lobby(i),openProfile:i=>profile.open(i),openWallet:i=>chipAccount.openSelf(i),openCalendar:i=>sharedSchedules.open(i),openWorkshop:i=>imageWorkshop.open(i)});
+    mainMenu=createMainMenu({guild,capabilities:i=>{
+      const job=pending.get(i.user.id),reading=backupReader.state;
+      return {entryPending:!!job&&!job.abort.signal.aborted,readingOwned:reading?.owner===i.user.id,readingPaused:reading?.owner===i.user.id&&reading.paused,readingEnabled:backupEnabled,diceEnabled:settings.chatDiceEnabled,diceFullContent:client.options.intents.has(GatewayIntentBits.MessageContent)};
+    },openVc:i=>choose(i),openRead:(i,action)=>backupReader.handle(i,action),openGame:i=>blackjack.lobby(i),openProfile:i=>profile.open(i),openWallet:i=>chipAccount.openSelf(i),openCalendar:i=>sharedSchedules.open(i),openWorkshop:i=>imageWorkshop.open(i)});
     trpg=createTrpgController({store:trpgStore,guild});
     restarts=createRestartController({guild,access:globalAccess,store:runtimeEnv,rpc:updateClient,supported:env.ASTRAL_RESTART_PROTOCOL==='1'&&process.connected,beforeStart:()=>{if(globalBusy())throw new EntryError('読み上げ・VC入室・ゲームなどが進行中です。終了後に再起動してください。');}});
     runtimeSettings=createRuntimeEnvController({guild,access:globalAccess,store:runtimeEnv});
-    admin=createAdminController({settings,guild,securityScan:createSecurityScan(),refreshPanel,changed:settingsChanged,pendingCount:()=>[...pending.values()].filter(job=>!job.moving && !job.abort.signal.aborted).length,openDensuke:i=>densuke.open(i),openTrpg:i=>trpg.open(i),openForum:i=>forumTags.open(i),openChips:i=>chipAccount.openAdmin(i),openSchedule:i=>schedule.openAdmin(i),openUpdates:i=>versions.open(i),openBanner:i=>banner.open(i),openRuntime:i=>runtimeSettings.open(i),openRestart:i=>restarts.open(i),openPerformance:i=>speedMeasurements.open(i),openServers:i=>network.ui.open(i),jevTest:diceJudge,diagnose:createDiagnostics({settings,guild,diceState:()=>({enabled:settings.chatDiceEnabled,fullContent:client.options.intents.has(GatewayIntentBits.MessageContent),judge:diceJudge.snapshot()}),version:botVersion,pendingCount:()=>pending.size,backupState:()=>({enabled:backupEnabled,active:backupReader.active,lastFailure:backupReader.lastFailure})})});
+    admin=createAdminController({settings,guild,securityScan:createSecurityScan(),refreshPanel,changed:settingsChanged,pendingCount:()=>[...pending.values()].filter(job=>!job.moving && !job.abort.signal.aborted).length,openDensuke:i=>densuke.open(i),openTrpg:i=>trpg.open(i),openForum:i=>forumTags.open(i),openChips:i=>chipAccount.openAdmin(i),openSchedule:i=>schedule.openAdmin(i),openUpdates:i=>versions.open(i),openBanner:i=>banner.open(i),openRuntime:i=>runtimeSettings.open(i),openRestart:i=>restarts.open(i),openPerformance:i=>speedMeasurements.open(i),openServers:i=>network.ui.open(i),jevTest:diceJudge,diagnose:createDiagnostics({settings,guild,diceState:()=>({enabled:settings.chatDiceEnabled,fullContent:client.options.intents.has(GatewayIntentBits.MessageContent),judge:diceJudge.snapshot()}),version:botVersion,pendingCount:()=>pending.size,backupState:()=>({enabled:backupEnabled,active:backupReader.active,lastFailure:backupReader.lastFailure,metrics:backupReader.state?.metrics,waiting:backupReader.state?.queue.length,paused:backupReader.state?.paused})})});
     interactionHandlers=createInteractionHandlers({serverNetwork:network.ui,mainMenu,backupReader,speedMeasurements,restarts,runtimeSettings,banner,imageWorkshop,versions,admin,densuke,trpg,profile,forumTags,sharedSchedules,schedule,blackjack,casino,rps,four,chipAccount,chipTools});
 async function interaction(interaction) {
   if (!ready || interaction.guildId !== guild.id) return;
@@ -263,7 +259,7 @@ async function interaction(interaction) {
       await interaction.editReply(payload('✦  入室をキャンセルしました','入室先を選び直せます。',{components:[openButton()]})); return;
     }
     if (stopping) throw new EntryError('Botを終了しています。');
-    if (!interaction.isStringSelectMenu()) {await choose(interaction,interaction.customId?.startsWith('vc:page:')?Number(interaction.customId.split(':')[2]):0); return;}
+    if (!interaction.isStringSelectMenu()) {await choose(interaction); return;}
     if (pending.has(interaction.user.id)) throw new EntryError('すでに入室待ちです。先にキャンセルしてください。');
     if (queue.size >= 20) throw new EntryError('入室待ちが多いため、少し後でお試しください。');
     const job = {userId:interaction.user.id, channelId:interaction.values[0], interaction, abort:new AbortController(), moving:false,revision,config:configured()};

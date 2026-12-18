@@ -8,6 +8,7 @@ export function scheduleActions(s,calendar,overflowDays){
     ...(admin?[choice('new-event','予定を追加','予定名・日時を入力する')]:[]),
     ...(!s.query?[choice('search','予定を検索','予定名・場所・日付などで探す')]:[]),
     choice('days',overflow?'省略のある日から探す':'日付から探す',overflow?`画像で予定を省略した${overflow}日を確認する`:'日付と予定件数から選ぶ'),choice('day-today','今日の予定','日本時間の今日を開く'),
+    ...(!s.query?[choice('day-tomorrow','明日の予定','日をまたぐ予定を含めて見る'),choice('weekend','今週末の予定','土曜日と日曜日をまとめて見る')]:[]),
     ...(!s.query&&!['week','upcoming'].includes(s.period)?[choice('month-jump','月を指定','表示する年月を入力する')]:[]),
     ...(s.date&&!s.query?[choice('day-clear','月全体に戻る','選択日の絞り込みを解除する')]:[]),
     choice('tools',admin?'検索・整理':'検索・取り出し','ICS保存や予定表の操作を開く'),

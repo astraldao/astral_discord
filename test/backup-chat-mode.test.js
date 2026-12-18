@@ -169,3 +169,24 @@ test('compact reading picker preserves confirmation, ownership, revision and exp
   const old=controls(backupReaderScreen(f.reader.state,true)).find(c=>c.custom_id?.startsWith('read:actions:')).custom_id;await f.act('cancel-clear');await f.handle(old,{values:['clear']});assert.equal(f.reader.state.clearIntent,undefined);
   const details=await pick(['details']);assert.ok(!JSON.stringify(details.result).includes('PRIVATE_WAITING_TEXT'));assert.equal(f.reader.state.queue.length,1);assert.equal(f.reader.state.paused,true);await f.reader.close();
 });
+
+test('chat mode starts from the first message, with private updates and no takeover by stale start buttons',async()=>{
+  const f=await fixture();await f.reader.close();
+  const stopped=backupReaderScreen(null,true);
+  assert.deepEqual(controls(stopped).filter(b=>b.custom_id?.startsWith('read:start')).map(b=>b.custom_id),['read:start','read:start-chat']);
+  await f.handle('read:start-chat:0123456789ab');assert.equal(f.reader.active,false);
+  let updates=0;
+  await f.handle('read:start-chat',{async deferUpdate(){updates++;this.deferred=true;}});
+  assert.equal(updates,1);assert.equal(f.reader.state.mode,'chat');
+  f.message('||非公開|| https://example.org');await f.reader.idle();assert.deepEqual(f.spoken,['伏せ字 リンク']);
+  await f.handle('read:start');assert.equal(f.reader.state.mode,'chat');
+  await f.act('stop');assert.equal(f.reader.active,false);
+  await f.handle('read:start');assert.equal(f.reader.state.mode,'raw');await f.reader.close();
+});
+test('reader controls redact platform errors and ignore incomplete posts',async()=>{
+  const f=await fixture({canControl:async()=>{throw new Error('PRIVATE_SDK_ERROR');}});
+  for(const extra of [{partial:true,author:{bot:false}},{}])f.reader.onMessage({guildId:'guild',channelId:'text',content:'秘密',...extra});
+  await f.reader.idle();assert.equal(f.spoken.length,0);
+  const click=await f.act('status');assert.doesNotMatch(JSON.stringify(click.result),/PRIVATE_SDK_ERROR/);
+  assert.match(JSON.stringify(click.result),/状態を更新/);await f.reader.close();
+});

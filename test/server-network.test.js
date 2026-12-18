@@ -123,3 +123,29 @@ test('a turn completed during access lookup prevents a superseded activation fro
  await f.ui.handle(f.click('refresh'));release.resolve();await activation;
  assert.deepEqual(f.ensured,[]);
 });
+
+test('server home ranks unresolved, paused and held mirrors with compact local names and no full clone',async t=>{
+ const f=await uiFixture({sub:true}),base=(await mirrorFixture()).link();
+ const links=Array.from({length:4},(_,i)=>({...base,id:String(i).padStart(12,'a'),source:String(BigInt(A)+BigInt(i)),target:String(BigInt(D)+BigInt(i))}));
+ links[1].held={[T]:{post:T,channel:T,kind:'body',amount:2001,waiting:[T],unavailable:true}};
+ links[2].state='paused';links[2].code='MANUAL';
+ links[3].state='paused';links[3].operation={kind:'message',source:M};links[3].code='API_UNKNOWN';
+ f.client.guilds.cache=new Map([[G,f.a.g],[S,f.b.g]]);
+ f.a.g.channels.cache.set(links[3].source,{name:'メイン'+'🌕'.repeat(50)});
+ f.b.g.channels.cache.set(links[3].target,{name:'PRIVATE_REMOTE'});
+ await f.store.update(d=>{d.links.push(...links);});
+ t.mock.method(f.store,'get',()=>assert.fail('full snapshot on panel read'));
+ const refresh=f.click('refresh');await f.ui.handle(refresh);
+ const message=refresh.result;
+ assert.match(message.embeds[0].toJSON().description,/スレッド同期/);
+ const options=message.components.flatMap(r=>r.toJSON().components).find(c=>c.custom_id.endsWith(':select')).options;
+ assert.deepEqual(options.map(o=>o.value),links.map(l=>l.id).reverse());
+ assert.match(options[0].label,/メイン/);assert.doesNotMatch(JSON.stringify(message),/PRIVATE_REMOTE/);
+ assert.equal(options[0].label.isWellFormed(),true);assert.ok(options[0].label.length<=100);
+ assert.match(message.embeds[0].toJSON().description,/同期中 2件 · 一時停止 2件.*保留中のスレッド 1件 · 結果確認待ち 1件/s);
+ const select=f.click('select',[links[1].id]);await f.ui.handle(select);
+ assert.match(select.result.embeds[0].toJSON().description,/元スレッドを開けません/);
+ const panel=f.store.panelLinks(links[1].id);
+ assert.ok(!panel[0].held);assert.equal(panel[1].held[0].waiting,undefined);assert.equal(panel[1].messages,undefined);
+ panel[1].held[0].kind='changed';assert.equal(f.store.panelLinks(links[1].id)[1].held[0].kind,'body');
+});

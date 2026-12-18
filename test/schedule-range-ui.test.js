@@ -179,3 +179,22 @@ test('custom period searches drive the results and ICS export without changing t
   await f.act('search-clear');assert.equal(f.s.period,'week');assert.equal(f.s.rangeStart,'2026-10-11');
   assert.deepEqual(f.store.data,before);
 });
+
+test('tomorrow and weekend shortcuts include overlapping events and restore the previous range',async()=>{
+  const f=await fixture('2026-10-17T14:59:59Z');
+  await f.add('土曜','2026/10/17','22:00-00:00');await f.add('徹夜','2026/10/17','23:00-02:00');
+  await f.add('日曜','2026/10/18');await f.add('月曜','2026/10/19');
+  const titles=()=>eventOptions(f.screen()).map(o=>o.label);
+  await f.act('period',['week']);await f.act('actions',['day-tomorrow']);
+  assert.deepEqual(titles(),['徹夜','日曜']);assert.doesNotMatch(body(f.screen()),/全期間/);
+  f.setNow('2026-10-17T15:00:01Z');assert.deepEqual(titles(),['徹夜','日曜']);
+  await f.act('search-clear');assert.deepEqual(titles(),['土曜','徹夜']);
+  await f.act('actions',['weekend']);assert.deepEqual(titles(),['土曜','徹夜','日曜']);
+});
+test('relative date filters resolve on submit in Japan, combining text without reserving ordinary titles',async()=>{
+  const f=await fixture('2026-12-31T12:00:00Z');
+  await f.add('明日','2026/12/31');await f.add('初詣','2027/01/01');await f.add('卓','2027/01/02');await f.add('新年卓','2027/01/03');
+  for(const [value,expected] of [['明日',['明日']],['日付：今日',['明日']],['日付:明後日',['卓']],['月:来月 卓',['卓','新年卓']],['期間:今週',['明日','初詣','卓']],['期間:来週 卓',['新年卓']]]){
+    await f.submit(await f.act('search'),{value});assert.deepEqual(eventOptions(f.screen()).map(o=>o.label),expected,value);
+  }
+});

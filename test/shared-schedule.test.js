@@ -14,7 +14,7 @@ async function fixture(){
   const store=new ScheduleStore(),messages=new Map(),users=new Map();let history=true,view=true,botAllowed=true,fetchCount=0,serial=0,wait;
   const bot={id:BOT},channel={id:CHANNEL,guildId:GUILD,type:ChannelType.GuildText,permissionsFor:member=>({has:permissions=>(Array.isArray(permissions)?permissions:[permissions]).every(p=>member.id===BOT?botAllowed:p===P.ReadMessageHistory?history:view)}),messages:{fetch:async options=>{assert.equal(options.force,true);assert.equal(options.cache,false);fetchCount++;if(wait)await wait();const message=messages.get(options.message);if(!message)throw Object.assign(new Error('PRIVATE_NATIVE_ERROR'),{code:10008});return message;}}};
   const guild={id:GUILD,members:{me:bot,fetchMe:async options=>{assert.equal(options.force,true);return bot;},fetch:async options=>{assert.equal(options.force,true);if(!users.has(options.user))users.set(options.user,{id:options.user,permissions:{has:p=>p===P.Administrator}});return users.get(options.user);}},channels:{fetch:async(id,options)=>{assert.equal(options.force,true);assert.equal(id,CHANNEL);return channel;}}};
-  const schedule=createScheduleController({guild,store,now}),opened=[],directory=createSharedScheduleController({guild,store,now,openCalendar:async(i,id)=>{opened.push(id);await schedule.openShared(i,id);}});
+  const schedule=createScheduleController({guild,store,now}),opened=[],directory=createSharedScheduleController({guild,store,now,openCalendar:async(i,id,highlight)=>{opened.push(id);await schedule.openShared(i,id,highlight);}});
   async function calendar(title='共有予定表',source=CHANNEL,status='ready',calendarId){const id=calendarId??await store.create(title);if(!calendarId)await store.putEvent(id,null,item);const publicationId=await store.reserve(id,source,`2026-${String(1+serial%12).padStart(2,'0')}`),messageId=String(BigInt('345678901234567890')+BigInt(serial++));if(status==='ready')await store.complete(publicationId,messageId);messages.set(messageId,{id:messageId,author:{id:BOT},components:[{components:[{customId:`schedule:panel:${publicationId}`}]}]});return {id,publicationId,messageId};}
   async function open(user='owner'){const i=interaction(undefined,user);await directory.open(i);return {i,s:[...directory.sessions.sessions.values()].find(s=>s.userId===user)};}
   const click=(s,action,extra={})=>Object.assign(interaction(`calendars:${s.id}:${s.turn}:${action}`,s.userId),extra);
@@ -96,4 +96,62 @@ test('scans are capped across channels and release capacity when pending work co
   const rejected=interaction(undefined,'owner4',ids[4]);await controller.open(rejected);assert.ok(JSON.stringify(rejected.replies).includes('確認中'));assert.equal(requested,4);
   pending.splice(0).forEach(r=>r());await Promise.all(jobs);
   const retry=controller.open(interaction(undefined,'owner4',ids[4]));await new Promise(r=>setImmediate(r));assert.equal(requested,5);pending.splice(0).forEach(r=>r());await retry;
+});
+
+test('upcoming events open at the right month as a viewer without exposing notes in the directory',async()=>{
+  const f=await fixture(),a=await f.calendar('卓A'),b=await f.calendar('卓B'),c=await f.calendar('他の場所',OTHER);
+  await f.calendar('重複',CHANNEL,'ready',a.id);
+  const add=(cal,title,time)=>f.store.putEvent(cal.id,null,{...item,date:'2026/10/14',title,time});
+  await add(a,'終了','19:00-21:00');await add(c,'対象外','20:00-21:30');
+  const eventId=await add(b,'進行中','20:00-22:00');
+  await add(a,'次の卓','21:30');await add(b,'深夜卓','23:00');
+  const {s,i}=await f.open(),options=controls(last(i)).find(c=>c.custom_id?.endsWith(':agenda')).options;
+  assert.deepEqual(options.map(o=>o.label),['進行中','次の卓','深夜卓']);
+  assert.match(options[0].description,/開催中.*22:00.*卓B/);
+  assert.doesNotMatch(JSON.stringify([s,last(i)]),/予定の詳細|対象外|他の場所|公開セッション/);
+  const click=f.click(s,'agenda',{values:['0']});await f.directory.handle(click);
+  const viewer=[...f.schedule.sessions.sessions.values()][0];
+  assert.equal(viewer.scope,'viewer');assert.equal(viewer.eventId,eventId);assert.equal(viewer.month,'2026-10');
+  assert.match(JSON.stringify(last(click)),/予定の詳細/);
+  assert.ok(controls(last(click)).some(b=>b.custom_id==='menu:calendar'));
+  assert.ok(!last(click).files);
+  const save=interaction(`schedule:${viewer.id}:${viewer.turn}:export-event`);
+  await f.schedule.handle(save);assert.match(last(save).files[0].name,/\.ics$/);
+});
+test('agenda rejects forged indices, revised events, missing sources and lost history access',async()=>{
+  for(const change of ['index','edit','missing','permission']){
+    const f=await fixture(),a=await f.calendar(),{s}=await f.open();
+    if(change==='edit')await f.store.putEvent(a.id,s.agenda[0].id,{...item,title:'別の卓'},0);
+    if(change==='missing')f.messages.delete(a.messageId);
+    if(change==='permission')f.history(false);
+    const click=f.click(s,'agenda',{values:[change==='index'?'1':'0']});await f.directory.handle(click);
+    assert.equal(f.schedule.sessions.sessions.size,0,change);assert.doesNotMatch(JSON.stringify(last(click)),/別の卓|予定の詳細|PRIVATE/);
+  }
+});
+
+test('Japanese midnight rolls over timed and all-day agenda items without copying event details',async()=>{
+  const store=new ScheduleStore(),id=await store.create('年末卓');
+  for(const [title,date,time] of [
+    ['年内のみ','2026-12-31','23:00-00:00'],['年をまたぐ','2026-12-31','23:00-01:00'],
+    ['両日','2026-12-31〜2027-01-01',''],['時刻のみ','2027-01-01','00:00'],
+    ['翌日','2027-01-02','10:30'],
+  ])await store.putEvent(id,null,{...item,title,date,time});
+  const agenda=stamp=>store.highlights(id,Date.parse(stamp+'+09:00'));
+  const first=agenda('2027-01-01T00:00:59');
+  assert.deepEqual(first.map(e=>e.title),['時刻のみ','年をまたぐ','両日']);assert.ok(first.every(e=>e.active));
+  assert.match(first[1].label,/01:00まで/);assert.doesNotMatch(JSON.stringify(first),/予定の詳細|VC/);
+  first[1].title='別の卓';
+  assert.deepEqual(agenda('2027-01-01T00:01:00').map(e=>e.title),['年をまたぐ','両日','翌日']);
+  assert.deepEqual(agenda('2027-01-01T01:00:00').map(e=>e.title),['両日','翌日']);
+  assert.deepEqual(agenda('2027-01-02T00:00:00').map(e=>e.title),['翌日']);
+  assert.deepEqual(agenda('2027-01-02T10:31:00'),[]);
+});
+test('paging the calendar directory cannot publish newly added titles from a missing post',async()=>{
+  const f=await fixture(),a=await f.calendar();for(let n=0;n<10;n++)await f.calendar('卓'+n);
+  const {s}=await f.open();f.messages.delete(a.messageId);
+  await f.store.putEvent(a.id,null,{...item,title:'非公開の予定',date:'2026/10/14',time:'20:00-23:00'});
+  for(const action of ['next','refresh']){
+    const click=f.click(s,action);await f.directory.handle(click);
+    assert.doesNotMatch(JSON.stringify(last(click)),/非公開の予定/);
+  }
 });

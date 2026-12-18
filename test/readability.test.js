@@ -48,3 +48,25 @@ test('overview, member and game screens fit native limits with at most one prima
   const screens=[mainMenuScreen({admin:true}),adminScreen({id:'s',view:'home',page:0},config),gameLobby(null,3000),chipAccountScreen({id:'s',turn:0,scope:'self',userId:'owner',view:'summary'},wallet),...Object.keys(diagnosticTabs).map(diagnosticTab=>diagnosticsScreen({id:'s',page:0,diagnosticTab,diagnostics:d}))];
   for(const m of screens){assert.ok(m.components.length<=5);assert.ok(controls(m).filter(c=>c.type===2&&c.style===1).length<=1);for(const row of m.components){const children=row.toJSON().components;assert.ok(children.length<=(children[0].type===2?3:1));}for(const e of m.embeds){const p=e.toJSON();assert.ok(p.description.length<=4096);for(const f of p.fields??[])assert.ok(f.value.length<=1024&&f.name.length<=256);}assert.deepEqual(m.allowedMentions.parse,[]);}
 });
+
+test('problem VC list is local, paginates, and stays filtered when the last issue is resolved',async()=>{
+  const f=fixture();for(const c of f.d.channels.slice(2,8))c.status='VCが見つかりません';
+  const pick=async option=>{const i=f.event('diagnostics-action',[option]);await f.c.handle(i);return i.result;};
+  const list=await pick('diagnostics-issues');assert.equal(f.s.diagnosticTab,'channels');
+  assert.match(description(list),/要確認のVC 7件/);assert.ok(!description(list).includes(f.d.channels[0].id));
+  assert.equal(controls(list).find(c=>c.type===3).options.filter(o=>o.default).length,1);
+  const next=f.event('diagnostics-next');await f.c.handle(next);
+  assert.equal(f.s.page,1);assert.equal(description(next.result).match(/<#\d+>/g).length,2);assert.deepEqual(f.calls,[]);
+  for(const c of f.d.channels)c.status='必要な権限あり';
+  const refresh=f.event('diagnose');await f.c.handle(refresh);
+  assert.equal(f.s.page,0);assert.match(description(refresh.result),/要確認のVCはありません/);
+  const all=await pick('diagnostics-tab-channels');assert.match(description(all),/設定済みVC 31件/);
+  assert.ok(!JSON.stringify(all).includes('diagnostics-issues'));assert.deepEqual(f.calls,['diagnose']);
+});
+test('Jev failures get specific advice in help without making paid requests',async()=>{
+  for(const [last,pattern] of [['free-retired',/無料限定.*課金は発生しません/],['no-credits',/残高/],['rate-limit',/回数制限/],['timeout',/ネットワーク/]]){
+    const f=fixture();f.d.dice.judge.last=last;
+    const i=f.event('diagnostics-action',['diagnostics-help']);await f.c.handle(i);
+    assert.match(description(i.result),pattern);assert.doesNotMatch(JSON.stringify(i.result),/PRIVATE/);assert.deepEqual(f.calls,[]);
+  }
+});

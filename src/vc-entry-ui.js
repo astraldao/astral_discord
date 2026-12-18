@@ -1,5 +1,7 @@
-import {ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelType,PermissionFlagsBits as P} from 'discord.js';
-import {themed,menuHomeButton} from './ui.js';
+import {ActionRowBuilder,StringSelectMenuBuilder,ButtonBuilder,ButtonStyle,ChannelType,PermissionFlagsBits as P} from 'discord.js';
+import {canEnter} from './queue.js';
+import {optionText} from './compact-controls.js';
+import {themed,menuHomeButton,choiceNavigation,personalReadingButton} from './ui.js';
 const {payload}=themed('voice');
 
 // Only a freshly fetched, visible lobby may appear in the private guide.
@@ -12,4 +14,46 @@ export async function lobbyEntryGuide({guild,member,lobbyId}){
   return {...payload('VCに入る',`**ロビーへの参加が必要です**\n\n${steps}`,{state:connect?'normal':'warning',components:[
     new ActionRowBuilder().addComponents(...(visible?[new ButtonBuilder().setLabel('ロビーを開く').setStyle(ButtonStyle.Link).setURL(`https://discord.com/channels/${guild.id}/${lobby.id}`)]:[]),new ButtonBuilder().setCustomId('menu:vc').setLabel('入室先を確認').setStyle(connect?ButtonStyle.Primary:ButtonStyle.Secondary),menuHomeButton()),
   ]}),attachments:[]};
+}
+
+// discord.js constructs channel.members by scanning all voice states each time.
+// Reuse counts only for this screen. Admission and the move still recheck live capacity.
+export function availableDestinations(guild,member,config){
+  const states=guild.voiceStates?.cache,counts=states?new Map():null;
+  if(states)for(const state of states.values()){
+    const id=state.channelId,user=state.member?.user;
+    if(id&&user&&!user.bot)counts.set(id,(counts.get(id)??0)+1);
+  }
+  const bot=guild.members.me;
+  return config.targetIds.map(id=>guild.channels.cache.get(id))
+    .filter(c=>canEnter(c,member,bot,config.lobbyId,config.targetIds,counts)&&(!config.voice||c.permissionsFor(bot).has(P.Speak)))
+    .sort((a,b)=>a.rawPosition-b.rawPosition)
+    .map(c=>({id:c.id,name:c.name,parent:c.parent?.name,limit:c.userLimit,count:counts?counts.get(c.id)??0:c.members.filter(m=>!m.user.bot).size}));
+}
+export function destinationScreen(choices,seconds,customId){
+  const [,requested,filter='all']=customId?.match(/^vc:page:([0-4])(?::(empty|occupied))?$/)??[];
+  const empty=choices.filter(c=>c.count===0).length,occupied=choices.length-empty;
+  const shown=filter==='all'?choices:choices.filter(c=>filter==='empty'?c.count===0:c.count>0);
+  const pages=Math.max(1,Math.ceil(shown.length/25)),page=Math.min(Number(requested??0),pages-1);
+  const labels={all:'すべて',empty:'空室',occupied:'参加者あり'},controls=[];
+  if(shown.length){
+    const menu=new StringSelectMenuBuilder().setCustomId(`vc:select:${page}`).setPlaceholder('入室するVCを選ぶ')
+      .addOptions(shown.slice(page*25,page*25+25).map(c=>({label:optionText(c.name),value:c.id,
+        description:optionText(`${c.count}${c.limit?` / ${c.limit}`:''}人 · ${c.parent??'カテゴリなし'}`)})));
+    controls.push(new ActionRowBuilder().addComponents(menu));
+  }
+  const nav=choiceNavigation(page,pages,filter);
+  controls.push(nav);
+  if(filter!=='all'||choices.length>=5&&empty&&occupied){
+    const filters=Object.entries(labels).filter(([key])=>key!==filter).map(([key,label])=>new ButtonBuilder()
+      .setCustomId(`vc:page:0${key==='all'?'':`:${key}`}`).setLabel(label).setStyle(ButtonStyle.Secondary));
+    if(pages===1)nav.addComponents(filters);
+    else controls.push(new ActionRowBuilder().addComponents(filters));
+  }
+  controls.push(personalReadingButton().addComponents(menuHomeButton()));
+  const counts=choices.length?`空室 ${empty}件 · 参加者あり ${occupied}件（Botを除く）`:'';
+  const heading=filter==='all'?'入室できるVC':labels[filter];
+  const hint=shown.length?`選ぶと参加予告が始まります。告知の終了から **${seconds}秒後** に入室します。`:
+    choices.length?'条件に合うVCがなくなりました。「すべて」で他の入室先を確認できます。':'現在入室できるVCがありません。空き状況を更新するか、管理者にVC設定と権限の確認を依頼してください。';
+  return {...payload('✦  入室先を選択',`${heading} **${shown.length}件**${pages>1?` · ${page+1}/${pages}ページ`:''}${counts?`\n${counts}`:''}\n\n${hint}`,{components:controls,state:shown.length?'normal':'warning'}),attachments:[]};
 }

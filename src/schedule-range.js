@@ -30,3 +30,14 @@ export function scheduleUpcoming(date){
   const rangeStart=scheduleDate(date);
   return {rangeStart,rangeEnd:clip(dateAt(stamp(rangeStart)+29*DAY))};
 }
+
+// On Sunday the current weekend began yesterday. Keep the resolved dates fixed across midnight.
+export function scheduleWeekend(date){
+  const current=stamp(scheduleDate(date)),weekday=new Date(current).getUTCDay();
+  const saturday=current+(weekday===0?-1:6-weekday)*DAY;
+  return scheduleRange(dateAt(saturday),clip(dateAt(saturday+DAY)));
+}
+
+export function offsetScheduleDate(date,days){
+  return scheduleDate(dateAt(stamp(scheduleDate(date))+days*DAY));
+}

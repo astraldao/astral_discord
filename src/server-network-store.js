@@ -31,6 +31,19 @@ export class ServerNetworkStore {
  get(){return structuredClone(this.value);}
  get primary(){return this.value.primary;}
  get sub(){return this.value.sub;}
+ copyRecords(){return structuredClone(this.value.copies);}
+ // The panel never needs the post mappings, digests, tag orders or queued message IDs.
+ panelLinks(selected){
+  return this.value.links.map(l=>{
+   const {id,source,target,state,code,at,limit,operation}=l;
+   const item={id,source,target,state,code,at,limit,heldCount:Object.keys(l.held??{}).length,
+    operation:operation?{kind:operation.kind,source:operation.source}:null};
+   if(id!==selected)return item;
+   const held=Object.values(l.held??{}).map(({channel,post,kind,amount,unavailable})=>({channel,post,kind,amount,unavailable}));
+   return {...item,held,threadCount:Object.keys(l.threads).length,messageCount:Object.keys(l.messages).length,
+    imageIssues:structuredClone(l.imageIssues),imageDiagnostics:structuredClone(l.imageDiagnostics)};
+  });
+ }
  mirrorRoutes(){
   return this.value.links.map(({id,source,target,state,revision,threads,held})=>({
    id,source,target,state,revision,tracksThread:threadId=>Object.hasOwn(threads,threadId)||!!held&&Object.hasOwn(held,threadId),

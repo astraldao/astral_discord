@@ -1,11 +1,26 @@
-import {scheduleRange} from './schedule-range.js';
-import {scheduleDate,scheduleMonth} from './schedule-store.js';
+import {scheduleRange,scheduleWeek,scheduleWeekend,offsetScheduleDate} from './schedule-range.js';
+import {scheduleDate,scheduleMonth,shiftScheduleMonth} from './schedule-store.js';
 import {ScheduleError} from './schedule-errors.js';
 const normalize=value=>String(value??'').normalize('NFKC').toLocaleLowerCase('ja-JP').replace(/\s+/gu,' ').trim();
 
-export function scheduleQuery(value){
-  const query=normalize(value);
+function resolveTerm(term,today){
+  if(term==='日付:今日')return `日付:${today}`;
+  if(term==='日付:明日'||term==='日付:明後日')return `日付:${offsetScheduleDate(today,term==='日付:明日'?1:2)}`;
+  if(term==='月:今月'||term==='月:来月')return `月:${shiftScheduleMonth(today.slice(0,7),term==='月:今月'?0:1)}`;
+  if(term==='期間:今週'||term==='期間:来週'||term==='期間:今週末'){
+    const range=term==='期間:今週末'?scheduleWeekend(today):scheduleWeek(term==='期間:来週'?offsetScheduleDate(scheduleWeek(today).rangeEnd,1):today);
+    return `期間:${range.rangeStart}〜${range.rangeEnd}`;
+  }
+  return term;
+}
+
+export function scheduleQuery(value,today){
+  let query=normalize(value);
   if(query.length>80||/[\p{Cc}\p{Cf}]/u.test(query))throw new ScheduleError('検索語は80文字以内で入力してください。');
+  if(today){
+    query=query.split(' ').map(term=>resolveTerm(term,today)).join(' ');
+    if(query.length>80)throw new ScheduleError('日付を展開すると80文字を超えます。検索語を短くしてください。');
+  }
   for(const term of query.split(' '))searchDate(term);
   return query;
 }
@@ -29,11 +44,21 @@ const lastDate=event=>event.endDate??(event.end>1440?new Date(Date.parse(`${even
 
 // Search stays inside one authorized calendar. Spaces combine terms with AND.
 export function selectedScheduleEvents(calendar,{month,date,query,rangeStart,rangeEnd}={}){
-  const terms=scheduleQuery(query).split(' ').filter(Boolean);
-  const filters=terms.map(term=>({term,range:searchDate(term)}));
+  const terms=query?scheduleQuery(query).split(' ').filter(Boolean):[];
+  const words=[],dates=[];
+  for(const term of terms){
+    const dateRange=searchDate(term);
+    if(dateRange)dates.push(dateRange);
+    else words.push(term);
+  }
   const range=!terms.length&&(rangeStart!==undefined||rangeEnd!==undefined)?scheduleRange(rangeStart,rangeEnd):null;
   return calendar.events.filter(event=>{
-    if(terms.length){const text=normalize([event.title,event.place,event.description].join(' '));return filters.every(({term,range})=>range?event.date<=range.end&&lastDate(event)>=range.start:text.includes(term));}
+    if(terms.length){
+      if(dates.some(filter=>event.date>filter.end||lastDate(event)<filter.start))return false;
+      if(!words.length)return true;
+      const text=normalize([event.title,event.place,event.description].join(' '));
+      return words.every(term=>text.includes(term));
+    }
     if(range){
       // A midnight end belongs only to the previous date; a later end overlaps the next date.
       const last=lastDate(event);

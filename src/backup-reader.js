@@ -6,11 +6,12 @@ import {createPersistentVoice} from './persistent-voice.js';
 import {connectBackupAudio} from './backup-audio.js';
 import {streamBackupSpeech} from './backup-playback.js';
 import {prepareBackupSpeech} from './backup-prefetch.js';
-import {backupFault,backupFailure,backupFailureSummary} from './backup-fault.js';
+import {backupFaultMessage,backupFault,backupFailure,backupFailureSummary} from './backup-fault.js';
 import {themed,menuHomeButton} from './ui.js';
 const {payload}=themed('voice');
 const guide=()=>new ButtonBuilder().setLabel('設定・困ったとき').setStyle(ButtonStyle.Link).setURL('https://github.com/astraldao/astral_discord/blob/main/docs/BACKUP_VOICE.md');
 const button=(action,label,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId(`read:${action}`).setLabel(label).setStyle(style);
+class ReaderError extends Error{}
 const refresh=()=>button('status','状態を更新');
 export const readerActions=s=>[
   {value:'status',label:'状態を更新・操作画面へ',description:'現在の読み上げ状態を取得する'},
@@ -19,11 +20,11 @@ export const readerActions=s=>[
 ];
 export function backupReaderScreen(s,enabled,{details=false,failure,note=''}={}){
   if(!enabled)return payload('バックアップ読み上げ','**まだ有効になっていません**\n管理者に読み上げの有効化を依頼してください。設定手順は下のリンクから確認できます。',{state:'warning',components:[new ActionRowBuilder().addComponents(refresh(),guide(),menuHomeButton())]});
-  if(!s)return payload('バックアップ読み上げ',`${failure?`${backupFailureSummary(failure)}\n\n`:''}**停止中**\n1. 聞きたいVCに参加する\n2. 読み上げたいテキストチャンネルで「このチャンネルで開始」を押す\n\n開始後の投稿を、本文50文字＋「以下略」で順番に読みます。開始時のモードは「そのまま」です。`,{state:failure?'warning':'normal',components:[new ActionRowBuilder().addComponents(button('start','このチャンネルで開始',ButtonStyle.Primary),refresh()),new ActionRowBuilder().addComponents(guide(),menuHomeButton())]});
+  if(!s)return payload('バックアップ読み上げ',`${failure?`${backupFailureSummary(failure)}\n\n`:''}**停止中**\n1. 聞きたいVCに参加する\n2. このチャンネルで読み方を選んで開始する\n\n**そのまま**　投稿の本文を読みます。\n**チャット向け**　リンク・コード・伏せ字などを短く読みます。\n\n開始後の投稿を、本文50文字＋「以下略」で順番に読みます。`,{state:failure?'warning':'normal',components:[new ActionRowBuilder().addComponents(button('start','そのまま開始',ButtonStyle.Primary),button('start-chat','チャット向けで開始')),new ActionRowBuilder().addComponents(refresh(),guide(),menuHomeButton())]});
   const m=s.metrics;
   const phase=!s.ready?'接続と音声を準備しています':s.paused?(s.currentJob?'現在の文章の後で一時停止します':'一時停止中'):s.phase==='playing'?'読み上げ中':s.phase==='processing'?'次の音声を準備しています':'投稿を待っています';
   const parts=m.lastParts;
-  const detail=details?`\n\n**処理状況**\n再生開始 ${m.started}件 · 300ms超過 ${m.overBudget}件\n読み飛ばし ${m.dropped}件（待ち行列上限） · 手動消去 ${m.cleared??0}件${parts?`\n内訳：順番待ち ${parts.queuedMs}ms · 権限確認 ${parts.accessMs}ms · 先頭合成 ${parts.firstAudioMs}ms · 再生準備 ${parts.playerMs}ms\n次の投稿の先読み ${parts.prefetched?'使用':'なし'} · 累計 ${m.prefetched??0}件\n権限確認と合成は並行するため、内訳の単純な合計にはなりません。`:'\n内訳：まだ再生開始の記録がありません。'}\nモード変更は次の新しい投稿から。待機中の本文は変えず、停止・再起動で「そのまま」に戻ります。\n開始待ちはBotの受信から再生開始までで、順番待ちを含みます。Discordで聞こえるまでの通信時間は別にかかります。`:'';
+  const detail=details?`\n\n**処理状況**\n再生開始 ${m.started}件 · 300ms超過 ${m.overBudget}件\n読み飛ばし ${m.dropped}件（待ち行列上限） · 手動消去 ${m.cleared??0}件${parts?`\n内訳：順番待ち ${parts.queuedMs}ms · 権限確認 ${parts.accessMs}ms · 先頭合成 ${parts.firstAudioMs}ms · 再生準備 ${parts.playerMs}ms\n次の投稿の先読み ${parts.prefetched?'使用':'なし'} · 累計 ${m.prefetched??0}件\n権限確認と合成は並行するため、内訳の単純な合計にはなりません。`:'\n内訳：まだ再生開始の記録がありません。'}\nモード変更は次の新しい投稿から。待機中の本文は変えず、停止・再起動で読み方の選択はリセットされます。\n開始待ちはBotの受信から再生開始までで、順番待ちを含みます。Discordで聞こえるまでの通信時間は別にかかります。`:'';
   const pressure=s.queue.length>=8?'\n⚠ 待機が満杯です。新しい投稿は読み飛ばされます。一時停止中なら再開し、不要な待機分は操作欄から消去できます。':s.queue.length>=6?'\n待機が増えています。投稿を少し待つか、不要な待機分を操作欄から確認してください。':'';
   const warning=`${pressure}${m.dropped?`\n⚠ 待ち行列の上限で ${m.dropped}件を読み飛ばしています。「処理状況・内訳」で確認できます。`:''}`;
   const intent=s.clearIntent,revision=s.controlRevision??0,mode=s.mode??'raw';
@@ -40,10 +41,10 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
   const targets=resolveTargets??(async i=>{
     const [member,text]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels.fetch(i.channelId,{force:true})]);
     const voice=member.voice.channel;
-    if(!voice||voice.type!==ChannelType.GuildVoice)throw new Error('先に通常のVCへ参加してください。');
+    if(!voice||voice.type!==ChannelType.GuildVoice)throw new ReaderError('先に通常のVCへ参加してください。');
     const bot=await guild.members.fetchMe({force:true});
-    if(![ChannelType.GuildText,ChannelType.GuildAnnouncement,ChannelType.GuildVoice].includes(text?.type)||!text.permissionsFor(member)?.has(P.ViewChannel)||!text.permissionsFor(bot)?.has([P.ViewChannel,P.SendMessages,P.EmbedLinks]))throw new Error('テキストチャンネルの閲覧・送信・埋め込み権限を確認してください。');
-    if(!voice.permissionsFor(member)?.has(P.ViewChannel)||!voice.permissionsFor(bot)?.has([P.ViewChannel,P.Connect,P.Speak])||bot.voice.serverMute)throw new Error('VCの閲覧・接続・発言権限とサーバーミュートを確認してください。');
+    if(![ChannelType.GuildText,ChannelType.GuildAnnouncement,ChannelType.GuildVoice].includes(text?.type)||!text.permissionsFor(member)?.has(P.ViewChannel)||!text.permissionsFor(bot)?.has([P.ViewChannel,P.SendMessages,P.EmbedLinks]))throw new ReaderError('テキストチャンネルの閲覧・送信・埋め込み権限を確認してください。');
+    if(!voice.permissionsFor(member)?.has(P.ViewChannel)||!voice.permissionsFor(bot)?.has([P.ViewChannel,P.Connect,P.Speak])||bot.voice.serverMute)throw new ReaderError('VCの閲覧・接続・発言権限とサーバーミュートを確認してください。');
     return {text,voice};
   });
   const access=authorize??(async s=>{
@@ -57,14 +58,14 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
   });
   const control=canControl??(async(i,s,{stop=false}={})=>{
     const member=await guild.members.fetch({user:i.user.id,force:true});
-    if(i.user.id!==s.owner&&!member.permissions.has(P.Administrator))throw new Error('開始した本人か管理者が操作してください。');
+    if(i.user.id!==s.owner&&!member.permissions.has(P.Administrator))throw new ReaderError('開始した本人か管理者が操作してください。');
     if(stop)return; // Cleanup must remain possible after the source channel disappears.
     const text=await guild.channels.fetch(s.textId,{force:true});
-    if(!text?.permissionsFor(member)?.has(P.ViewChannel))throw new Error('元のテキストチャンネルを閲覧できません。停止は /menu の「操作」で「読み上げを停止」を使ってください。');
+    if(!text?.permissionsFor(member)?.has(P.ViewChannel))throw new ReaderError('元のテキストチャンネルを閲覧できません。停止は /menu の「操作」で「読み上げを停止」を使ってください。');
   });
   async function stop(reason='読み上げを停止しました。'){
     const s=session;if(!s)return;session=null;s.abort.abort();s.currentJob?.prepared?.dispose();for(const job of s.queue)job.prepared?.dispose();s.queue.length=0;s.voice?.close();s.synth?.close();
-    if(s.notice)await s.notice.edit(payload('バックアップ読み上げ',`${reason}\n再開するときは、聞きたいVCに参加してから「このチャンネルで開始」を押してください。\nVOICEVOX:ずんだもん`,{components:[new ActionRowBuilder().addComponents(button('start','このチャンネルで開始'),guide())]})).catch(()=>{});
+    if(s.notice)await s.notice.edit(payload('バックアップ読み上げ',`${reason}\n再開するときは、聞きたいVCに参加してから読み方を選んでください。\nVOICEVOX:ずんだもん`,{components:[new ActionRowBuilder().addComponents(button('start','そのまま開始'),button('start-chat','チャット向けで開始'),guide())]})).catch(()=>{});
   }
   async function failed(s,error,code='PLAYBACK'){
     if(session!==s||s.abort.signal.aborted)return;
@@ -72,8 +73,8 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
     try{onDiagnostic(structuredClone(lastFailure));}catch{}
     await stop(backupFailureSummary(lastFailure));
   }
-  function alive(s){s.abort.signal.throwIfAborted();if(session!==s)throw new Error('読み上げは停止しています。');}
-  function sameSession(s){if(session!==s)throw new Error('読み上げの状態が変わりました。「状態を更新」から開き直してください。');}
+  function alive(s){s.abort.signal.throwIfAborted();if(session!==s)throw new ReaderError('読み上げは停止しています。');}
+  function sameSession(s){if(session!==s)throw new ReaderError('読み上げの状態が変わりました。「状態を更新」から開き直してください。');}
   function advance(s){delete s.clearIntent;s.controlRevision++;}
   function prepareJob(s,job){
     let started=false,release;const slot={done:new Promise(resolve=>release=resolve)};s.generating=slot;
@@ -113,39 +114,39 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
     }
   }
   const kick=s=>{if(running||s.paused)return;running=drain(s).finally(()=>{running=null;if(session?.queue.length&&!session.paused)kick(session);});};
-  async function error(i,e){const m=payload('バックアップ読み上げ',e.message,{state:'error',components:[new ActionRowBuilder().addComponents(refresh(),guide(),menuHomeButton())]});if(i.deferred||i.replied)await i.editReply(m);else await i.reply({...m,flags:MessageFlags.Ephemeral});}
+  async function error(i,e){const m=payload('バックアップ読み上げ',e instanceof ReaderError?e.message:backupFaultMessage(e)??'操作を完了できませんでした。VCへの参加とBotの権限を確認し、状態を更新してください。',{state:'error',components:[new ActionRowBuilder().addComponents(refresh(),guide(),menuHomeButton())]});if(i.deferred||i.replied)await i.editReply(m);else await i.reply({...m,flags:MessageFlags.Ephemeral});}
   return {get active(){return session!==null;},get state(){return session;},get lastFailure(){return lastFailure?structuredClone(lastFailure):null;},idle:()=>running??Promise.resolve(),close:()=>stop(),
     async handle(i,requestedAction){try{
-      if(requestedAction!==undefined&&!['status','stop'].includes(requestedAction))throw new Error('読み上げ操作を確認してください。');
-      const click=requestedAction?null:i.customId?.match(/^read:(start|stop|status|details|pause|resume|mode|clear|confirm-clear|cancel-clear|actions)(?::([a-f0-9]{12}))?(?::(\d+))?$/);
+      if(requestedAction!==undefined&&!['status','stop'].includes(requestedAction))throw new ReaderError('読み上げ操作を確認してください。');
+      const click=requestedAction?null:i.customId?.match(/^read:(start|start-chat|stop|status|details|pause|resume|mode|clear|confirm-clear|cancel-clear|actions)(?::([a-f0-9]{12}))?(?::(\d+))?$/);
       const revisionActions=['pause','resume','mode','clear','confirm-clear','cancel-clear','actions'];
       if(!i.deferred&&!i.replied){
-        if(click&&['status','details',...revisionActions].includes(click[1])&&i.message?.flags?.has(MessageFlags.Ephemeral))await i.deferUpdate();
+        if(click&&i.message?.flags?.has(MessageFlags.Ephemeral))await i.deferUpdate();
         else await i.deferReply({flags:MessageFlags.Ephemeral});
       }
-      if(i.customId&&!requestedAction&&(!click||['stop','details',...revisionActions].includes(click[1])&&(!click[2]||click[2]!==session?.id)))throw new Error('この画面は終了しています。「状態を更新」から開き直してください。');
-      if(click&&(revisionActions.includes(click[1])?click[3]!==String(session?.controlRevision):click[3]!==undefined))throw new Error('この画面は更新されています。「状態を更新」から開き直してください。');
+      if(i.customId&&!requestedAction&&(!click||(['start','start-chat','status'].includes(click[1])?!!click[2]:!click[2]||click[2]!==session?.id)))throw new ReaderError('この画面は終了しています。「状態を更新」から開き直してください。');
+      if(click&&(revisionActions.includes(click[1])?click[3]!==String(session?.controlRevision):click[3]!==undefined))throw new ReaderError('この画面は更新されています。「状態を更新」から開き直してください。');
       let action=requestedAction??(click?click[1]:i.options.getSubcommand());
-      if(action==='actions'){action=selectedAction(i.values,readerActions(session));if(!action)throw new Error('この画面の操作一覧から選び直してください。');}
+      if(action==='actions'){action=selectedAction(i.values,readerActions(session));if(!action)throw new ReaderError('この画面の操作一覧から選び直してください。');}
       if(action==='stop'){if(session){const current=session;await control(i,current,{stop:true});sameSession(current);await stop();}await i.editReply(backupReaderScreen(null,enabled));return;}
       if(revisionActions.includes(action)){
-        const current=session;if(!current)throw new Error('読み上げは停止しています。');
+        const current=session;if(!current)throw new ReaderError('読み上げは停止しています。');
         await control(i,current);sameSession(current);
-        if(click?.[3]!==String(current.controlRevision))throw new Error('この画面は更新されています。「状態を更新」から開き直してください。');
-        if(!current.ready)throw new Error('接続と音声の準備が終わってから操作してください。');
+        if(click?.[3]!==String(current.controlRevision))throw new ReaderError('この画面は更新されています。「状態を更新」から開き直してください。');
+        if(!current.ready)throw new ReaderError('接続と音声の準備が終わってから操作してください。');
         let note='';
         if(action==='pause'||action==='resume'){
           current.paused=action==='pause';advance(current);if(!current.paused){kick(current);prepareNext(current);}
         }else if(action==='mode'){
-          if(i.values?.length!==1||!Object.hasOwn(backupTextModes,i.values[0]))throw new Error('読み上げモードを選び直してください。');
+          if(i.values?.length!==1||!Object.hasOwn(backupTextModes,i.values[0]))throw new ReaderError('読み上げモードを選び直してください。');
           if(current.mode!==i.values[0]){current.mode=i.values[0];advance(current);}
           note='✓ 読み方を選びました。変更は新しい投稿から適用し、待機中の本文は変えません。';
         }else if(action==='clear'){
-          if(!current.queue.length)throw new Error('消去する待機分はありません。');
+          if(!current.queue.length)throw new ReaderError('消去する待機分はありません。');
           advance(current);current.clearIntent={ids:current.queue.map(job=>job.id),expires:now()+30000};
         }else if(action==='confirm-clear'){
           const intent=current.clearIntent;
-          if(!intent||intent.expires<=now()){advance(current);throw new Error('消去の確認が期限切れです。もう一度「待機分を消去」から確認してください。');}
+          if(!intent||intent.expires<=now()){advance(current);throw new ReaderError('消去の確認が期限切れです。もう一度「待機分を消去」から確認してください。');}
           const ids=new Set(intent.ids),removed=current.queue.filter(job=>ids.has(job.id));current.queue=current.queue.filter(job=>!ids.has(job.id));
           for(const job of removed){job.discarded=true;job.prepared?.dispose();}
           current.metrics.cleared+=removed.length;advance(current);note=`✓ 確認時の待機分を ${removed.length}件消去しました。今の文章と確認後の新しい投稿は残しています。`;
@@ -154,24 +155,24 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
         await i.editReply(backupReaderScreen(current,enabled,{note}));return;
       }
       if(action==='status'||action==='details'){const current=session;if(current){await control(i,current);sameSession(current);if(current.clearIntent?.expires<=now())advance(current);}await i.editReply(backupReaderScreen(current,enabled,{details:action==='details',failure:lastFailure}));return;}
-      if(action!=='start')throw new Error('読み上げ操作を確認してください。');
+      if(action!=='start'&&action!=='start-chat')throw new ReaderError('読み上げ操作を確認してください。');
       if(!enabled){await i.editReply(backupReaderScreen(null,false));return;}
-      if(session){const current=session;await control(i,current);sameSession(current);if(current.textId!==i.channelId)throw new Error('別のテキストチャンネルで読み上げ中です。/menu の「操作」で「読み上げを停止」を選んでから開始してください。');await i.editReply(backupReaderScreen(current,true));return;}
-      if(voiceBusy())throw new Error('別の音声処理・速度測定が進行中です。終了後に開始してください。');
+      if(session){const current=session;await control(i,current);sameSession(current);if(current.textId!==i.channelId)throw new ReaderError('別のテキストチャンネルで読み上げ中です。/menu の「操作」で「読み上げを停止」を選んでから開始してください。');await i.editReply(backupReaderScreen(current,true));return;}
+      if(voiceBusy())throw new ReaderError('別の音声処理・速度測定が進行中です。終了後に開始してください。');
       // Reserve before any asynchronous lookup so another start cannot race a voice join.
-      const s={id:randomUUID().replaceAll('-','').slice(0,12),owner:i.user.id,textId:i.channelId,voiceId:null,phase:'preparing',ready:false,paused:false,mode:'raw',controlRevision:0,nextJob:0,abort:new AbortController(),queue:[],metrics:{started:0,prefetched:0,lastMs:null,lastParts:null,overBudget:0,dropped:0,cleared:0}};session=s;
+      const s={id:randomUUID().replaceAll('-','').slice(0,12),owner:i.user.id,textId:i.channelId,voiceId:null,phase:'preparing',ready:false,paused:false,mode:action==='start-chat'?'chat':'raw',controlRevision:0,nextJob:0,abort:new AbortController(),queue:[],metrics:{started:0,prefetched:0,lastMs:null,lastParts:null,overBudget:0,dropped:0,cleared:0}};session=s;
       try{
         const {text,voice}=await targets(i);alive(s);s.voiceId=voice.id;
         await access(s);alive(s);await i.editReply(backupReaderScreen(s,true));
         s.synth=worker();
-        const connecting=Promise.resolve().then(()=>speaker(voice,s.abort.signal,{onFault:error=>failed(s,error,'CONNECTION')})).then(v=>{if(session!==s){v.close();throw new Error('開始を取り消しました。');}s.voice=v;return v;});
+        const connecting=Promise.resolve().then(()=>speaker(voice,s.abort.signal,{onFault:error=>failed(s,error,'CONNECTION')})).then(v=>{if(session!==s){v.close();throw new ReaderError('開始を取り消しました。');}s.voice=v;return v;});
         await Promise.all([s.synth.ready,connecting]);await access(s);alive(s);
-        s.notice=await text.send(payload('バックアップ読み上げ',`このチャンネルの新しいテキストを <#${s.voiceId}> へ読み上げます。本文50文字＋「以下略」、投稿順に再生。停止は /menu の「操作」で「読み上げを停止」。\nVOICEVOX:ずんだもん`));
+        s.notice=await text.send(payload('バックアップ読み上げ',`このチャンネルの新しいテキストを <#${s.voiceId}> へ読み上げます。\n開始時の読み方 **${backupTextModes[s.mode]}** · 本文50文字＋「以下略」、投稿順に再生。停止は /menu の「操作」で「読み上げを停止」。\nVOICEVOX:ずんだもん`));
         alive(s);lastFailure=null;s.ready=true;s.phase='waiting';await i.editReply(backupReaderScreen(s,true));
       }catch(e){if(session===s)await stop();else if(s.notice)await s.notice.edit(payload('バックアップ読み上げ','開始を取り消しました。\nVOICEVOX:ずんだもん')).catch(()=>{});throw e;}
     }catch(e){await error(i,e);}},
     onMessage(message){
-      const s=session;if(!s?.ready||message.guildId!==guild.id||message.channelId!==s.textId||message.author?.bot||message.webhookId||message.system)return;
+      const s=session;if(!s?.ready||message.guildId!==guild.id||message.channelId!==s.textId||message.partial||!message.author||message.author.bot||message.webhookId||message.system)return;
       const text=backupText(message.cleanContent??message.content,{mode:s.mode});if(!text)return;
       if(s.queue.length>=8){s.metrics.dropped++;return;}
       s.queue.push({id:++s.nextJob,text,received:now()});kick(s);prepareNext(s);

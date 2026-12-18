@@ -157,3 +157,15 @@ test('many long titles and astral Unicode keep the image bounded and retain hone
 test('a six-character Japanese title fits a single readable line instead of an orphan character',()=>{
   const result=calendarImage('2026-10',[{date:'2026-10-21',start:null,title:'ホームシック'}]);assert.equal(result.geometry.wrapped,false);assert.equal(result.geometry.weeks[3].bandHeight,48);assert.equal(result.geometry.titleKeyCount,0);
 });
+
+test('daily picker reads events once and retains ordered previews across month boundaries',()=>{
+  let calls=0;
+  const calendar={get events(){calls++;return [
+    {date:'2028-02-01',title:'後半',start:960},{date:'2028-02-01',title:'前半',start:480},
+    {date:'2028-01-31',title:'連日',start:null,endDate:'2028-02-02'},
+    {date:'2028-02-29',title:'月末',start:null,endDate:'2028-03-01'},
+  ];}};
+  const days=scheduleDays(calendar,'2028-02','',{onlyEvents:true});
+  assert.equal(calls,1);assert.deepEqual(days.map(d=>d.count),[3,1,1]);
+  assert.match(days[0].description,/連日 \/ 前半/);assert.equal(days[2].date,'2028-02-29');
+});

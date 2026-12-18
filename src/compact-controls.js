@@ -11,3 +11,8 @@ export function selectedAction(values,choices){
 export function shortButtonRows(rows){
   return rows.flatMap(row=>{const items=row.components;if(items.length<=3)return [row];return Array.from({length:Math.ceil(items.length/3)},(_,n)=>new ActionRowBuilder().addComponents(...items.slice(n*3,n*3+3)));});
 }
+
+// Discord's option labels and descriptions are limited to 100 UTF-16 units.
+export function optionText(value){
+  return value.length<=100?value:value.slice(0,99).replace(/[\uD800-\uDBFF]$/u,'')+'…';
+}

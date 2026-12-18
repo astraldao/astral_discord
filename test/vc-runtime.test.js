@@ -117,3 +117,23 @@ test('ordinary chat checks the current dice setting without copying the settings
   assert.equal(runtime.settings.chatDiceEnabled,false);
   assert.equal(runtime.settings.speechVolume,55);
 });
+
+test('private VC page buttons filter fresh room counts without reserving or moving',async t=>{
+  const {runtime,g,admin}=await fixture(t);
+  const ids=Array.from({length:6},(_,n)=>String(BigInt(D)+BigInt(n)));
+  await runtime.settings.update(c=>{c.lobbyId=A;c.targetIds=ids;c.voice=false;});
+  admin.voice={channelId:A,setChannel:()=>assert.fail('not a reservation')};
+  for(const id of ids)g.channels.cache.set(id,{id,type:2,name:'卓'+id,permissionsFor:()=>({has:()=>true})});
+  g.voiceStates={cache:new Collection([[B,{channelId:D,member:{user:{bot:false}}}]])};
+  const click=async customId=>{
+    const i={guildId:G,id:'vc-page',user:{id:U},channelId:A,customId,
+      isChatInputCommand:()=>false,isButton:()=>true,isStringSelectMenu:()=>false,
+      async deferUpdate(){this.deferred=true;},async editReply(message){this.result=message;}};
+    await runtime.interaction(i);assert.ok(i.deferred);return i.result;
+  };
+  const first=await click('vc:page:0');
+  assert.ok(first.components.flatMap(r=>r.toJSON().components).some(c=>c.custom_id==='vc:page:0:occupied'));
+  const second=await click('vc:page:0:occupied');assert.deepEqual(second.components[0].toJSON().components[0].options.map(o=>o.value),[D]);
+  g.voiceStates.cache.clear();const third=await click('vc:page:0:occupied');
+  assert.match(third.embeds[0].toJSON().description,/条件に合うVCがなくなりました/);
+});

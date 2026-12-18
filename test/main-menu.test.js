@@ -142,3 +142,14 @@ test('live capability reads occur only after access checks and never execute or 
   allowed=true;await c.handle(interaction('menu:read',true));assert.equal(reads,0);
   await c.handle(Object.assign(interaction('menu:help-topic',true),{values:['read']}));assert.equal(reads,1);
 });
+
+test('personal shortcuts reflect just the current user and only display enabled reading controls',()=>{
+  const screen=capabilities=>mainMenuScreen({capabilities}),first=m=>m.components[0].toJSON().components;
+  const live=screen({entryPending:true,readingEnabled:true,readingOwned:true,readingPaused:true,textId:'PRIVATE_CHANNEL'});
+  assert.deepEqual(first(live).map(c=>c.custom_id),['menu:vc','menu:calendar','menu:read']);
+  assert.match(JSON.stringify(live),/入室予約/);assert.match(JSON.stringify(live),/一時停止中/);assert.doesNotMatch(JSON.stringify(live),/PRIVATE/);
+  for(const readingEnabled of [true,false]){
+    const other=screen({readingEnabled,readingOwned:false,readingPaused:true,entryPending:'true'});
+    assert.equal(first(other).length,readingEnabled?3:2);assert.doesNotMatch(JSON.stringify(other),/一時停止中|入室予約があります/);
+  }
+});

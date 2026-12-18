@@ -47,3 +47,17 @@ test('diagnostics includes only whitelisted stop details and exposes the measure
 test('dice availability reports finite flags and does not copy raw state into diagnostics',async()=>{
  const diagnose=createDiagnostics({settings:{get:()=>({lobbyId:null,targetIds:[],voice:false})},guild:{channels:{fetch:async()=>{},cache:new Map()},members:{fetchMe:async()=>({})}},version:'5.3.0',pendingCount:()=>0,components:async()=>({}),diceState:()=>({enabled:true,fullContent:false,token:'PRIVATE_DICE_STATE'})});const data=await diagnose();assert.deepEqual(data.dice,{enabled:true,fullContent:false});const out=JSON.stringify(diagnosticsScreen({id:'s',page:0,diagnostics:data}));assert.match(out,/メンション/);assert.ok(!out.includes('PRIVATE_DICE_STATE'));
 });
+
+test('diagnostics uses freshly fetched channels and shows only numeric playback data for the running session',async()=>{
+  const id='111111111111111111',stale={type:2,permissionsFor:()=>({has:()=>true})};
+  const guild={channels:{fetch:async()=>new Map(),cache:new Map([[id,stale]])},members:{fetchMe:async opts=>{assert.equal(opts.force,true);return {};}}};
+  const metrics={started:4,overBudget:1,dropped:0,lastMs:1700,lastParts:{queuedMs:1510,text:'PRIVATE_AUDIO'}};
+  const backup={enabled:true,active:true,metrics,waiting:3,owner:'PRIVATE_OWNER',queue:['PRIVATE_QUEUE']};
+  const diagnose=createDiagnostics({settings:{get:()=>({lobbyId:id,targetIds:[],voice:false})},guild,version:'1',pendingCount:()=>0,components:async()=>({}),capacity:async()=>({}),backupState:()=>backup});
+  const d=await diagnose();assert.match(d.channels[0].status,/見つかりません/);
+  const p=diagnosticsScreen({id:'s',page:0,diagnostics:d,diagnosticTab:'audio'}),out=JSON.stringify([d,p]);
+  assert.match(out,/300ms以内.*3\/4件/);assert.match(out,/1700ms.*順番待ち 1510ms.*処理 190ms/);assert.doesNotMatch(out,/PRIVATE/);
+  metrics.lastParts.queuedMs='PRIVATE_VALUE';assert.equal((await diagnose()).backup.stats.lastMs,undefined);
+  metrics.overBudget=50;assert.equal((await diagnose()).backup.stats,undefined);
+  metrics.overBudget=0;backup.active=false;assert.equal((await diagnose()).backup.stats,undefined);
+});

@@ -8,8 +8,14 @@ class MenuUiError extends Error{}
 export function mainMenuScreen({admin=false,recent=[],capabilities}={}){
   const items=[...new Set(recent.filter(destination))].slice(0,3),state=menuCapabilities(capabilities);
   const diceHint=state.diceEnabled===false?'チャットダイスは現在OFFです。':state.diceFullContent===false?'チャットダイスは @Bot 1D100 のようにメンションして使えます。':'チャットダイスは1D100などを投稿して使えます。';
-  return {...payload('メニュー',`**やりたいことを選んでください**\nVC入室・予定表はボタンから、読み上げ・ゲーム・画像工房などは選択欄から開けます。\n\n${state.readingEnabled===false?'読み上げは現在未有効です。「使い方」で設定手順を確認できます。\n':''}${diceHint}`,{components:[
-    row(button('vc','VCに入る',ButtonStyle.Primary),button('calendar','予定表')),
+  const reading=state.readingEnabled===true,own=reading&&state.readingOwned;
+  const status=[
+    state.entryPending?'入室予約があります。変更・取消は「入室予約」から。':'',
+    own?`開始した読み上げは${state.readingPaused?'一時停止中':'使用中'}です。`:'',
+    state.readingEnabled===false?'読み上げは現在未有効です。「使い方」で設定手順を確認できます。':'',
+  ].filter(Boolean).join('\n');
+  return {...payload('メニュー',`**${status?'現在の状況':'やりたいことを選んでください'}**\n${status||'ゲーム・画像工房などは、下の選択欄から開けます。'}\n\n${diceHint}`,{components:[
+    row(button('vc',state.entryPending?'入室予約':'VCに入る',ButtonStyle.Primary),button('calendar','予定表'),...(reading?[button('read',own?'読み上げ操作':'読み上げ')]:[])),
     row(new StringSelectMenuBuilder().setCustomId('menu:find').setPlaceholder('目的・説明から機能を探す').addOptions(...Object.entries(destinations).map(([value,d])=>({value,label:d.label,description:d.summary})))),
     ...(items.length?[row(new StringSelectMenuBuilder().setCustomId('menu:recent').setPlaceholder('最近使った機能を開く').addOptions(...items.map(value=>({value,label:destinations[value].label,description:destinations[value].summary}))))]:[]),
     row(button('help','使い方'),...(admin?[adminHomeButton()]:[])),
@@ -54,7 +60,7 @@ export function createMainMenu({guild,openVc,openRead,openGame,openProfile,openW
       if(i.values?.length!==1||!history(i).includes(i.values[0]))throw new MenuUiError('最近使った機能の表示が変わりました。メニューを開き直してください。');
       action=i.values[0];
     }
-    const state=['open','help','help-topic','help-view'].includes(action)?menuCapabilities(capabilities()):undefined;
+    const state=['open','help','help-topic','help-view'].includes(action)?menuCapabilities(capabilities(i)):undefined;
     if(destination(action))recovery=action;
     if(action==='open')await i.editReply(mainMenuScreen({...permission,recent:history(i),capabilities:state}));
     else if(action==='help')await i.editReply(mainMenuGuideScreen(undefined,state));
