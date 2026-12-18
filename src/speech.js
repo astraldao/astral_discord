@@ -24,19 +24,39 @@ export function wavPcm(wav) {
   if(!fmt || fmt.length<16 || fmt.readUInt16LE(0)!==1 || fmt.readUInt16LE(2)!==2 || fmt.readUInt32LE(4)!==48000 || fmt.readUInt16LE(14)!==16 || !data || data.length%4 || !data.length || data.length>48000*4*20)throw new Error('48kHz・ステレオPCM16bit・20秒以内の音声が必要です。');
   return data;
 }
+// One fixed-size lookup for the current gain only. It contains no voice data.
+let currentVolume,levels;
+function sampleLevels(volume){
+  if(currentVolume!==volume){
+    levels??=new Int16Array(65536);
+    const gain=volume/100;
+    for(let i=-32768;i<=32767;i++)levels[i+32768]=Math.round(Math.max(-10000,Math.min(10000,i*gain)));
+    currentVolume=volume;
+  }
+  return levels;
+}
 export function gentlePcm(wav,volume=30,{fadeMs=20}={}) {
   const data=wavPcm(wav);
   if(!Number.isInteger(volume) || volume<10 || volume>60)throw new Error('音量は10〜60です。');
   if(!Number.isInteger(fadeMs)||fadeMs<1||fadeMs>20)throw new Error('フェード時間が不正です。');
-  const out=Buffer.alloc(data.length),frames=data.length/4,fade=48*fadeMs,gain=volume/100;
-  for(let frame=0;frame<frames;frame++) {
-    const envelope=Math.min(1,frame/fade,(frames-1-frame)/fade);
-    for(let channel=0;channel<2;channel++) {
-      const offset=frame*4+channel*2;
-      // No auto-normalization; cap peaks and soften the beginning/end.
-      const sample=Math.round(Math.max(-10000,Math.min(10000,data.readInt16LE(offset)*gain))*envelope);
-      out.writeInt16LE(sample,offset);
+  const out=Buffer.allocUnsafeSlow(data.length),frames=data.length/4,fade=48*fadeMs,gain=volume/100;
+  const input=new DataView(data.buffer,data.byteOffset,data.length),output=new DataView(out.buffer);
+  // Very short WAVs can have overlapping fades. Keep the original cap
+  // before the envelope and round only once, including for negative values.
+  const edge=Math.min(fade,Math.ceil(frames/2));
+  const fadeFrame=(at,ratio)=>{
+    for(let offset=at*4;offset<at*4+4;offset+=2){
+      const capped=Math.max(-10000,Math.min(10000,input.getInt16(offset,true)*gain));
+      output.setInt16(offset,Math.round(capped*ratio),true);
     }
+  };
+  for(let frame=0;frame<edge;frame++){
+    fadeFrame(frame,frame/fade);
+    if(frames-1-frame!==frame)fadeFrame(frames-1-frame,frame/fade);
+  }
+  if(frames>2*edge){
+    const table=sampleLevels(volume),end=(frames-edge)*4;
+    for(let i=edge*4;i<end;i+=2)output.setInt16(i,table[input.getInt16(i,true)+32768],true);
   }
   return out;
 }

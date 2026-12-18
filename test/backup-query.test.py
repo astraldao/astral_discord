@@ -7,7 +7,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'scripts'))
 spec=importlib.util.spec_from_file_location('backup',Path(__file__).resolve().parent.parent/'scripts/backup-synthesize.py')
 module=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-from backup_render import packed_queries,FeatureRenderer,prepare_renderer,MAX_FRAMES,next_render_frames
+from backup_render import packed_queries,FeatureRenderer,prepare_renderer,MAX_FRAMES,next_render_frames,prefetch_head
 import io
 import wave
 
@@ -108,6 +108,50 @@ class RenderAdapters(unittest.TestCase):
                 pcm.append(source.readframes(source.getnframes()))
         self.assertEqual(b''.join(pcm),b''.join(bytes([n%256,0])*1024 for n in range(400)))
         self.assertEqual(events,[p for p,_ in chunks])
+
+    def test_prefetch_spends_only_known_playback_time_and_covers_the_same_samples(self):
+        synth=self.synth(130)
+        renderer=FeatureRenderer(synth,lambda:0)
+        baseline=list(renderer.chunks(self.query()))
+        self.assertEqual(baseline[0][0]['frameEnd'],12)
+        renderer.seconds_per_frame=.008
+        merged=list(renderer.chunks(self.query(),lead_ms=2000))
+        self.assertEqual(len(merged),1)
+        self.assertEqual(merged[0][1][44:],b''.join(data[44:] for _,data in baseline))
+        for spare in [0,10,200]:
+            chunks=list(renderer.chunks(self.query(),lead_ms=spare))
+            self.assertEqual(chunks[0][0]['frameEnd'],12)
+        self.assertEqual(prefetch_head(400,2000,None),0)
+        self.assertEqual(prefetch_head(400,2000,.030),0)
+        self.assertEqual(prefetch_head(400,2000,.001),192)
+
+    def test_prefetch_deducts_feature_preparation_and_adapts_to_a_slowdown(self):
+        synth=self.synth(400);clock=[0.]
+        prepare=synth._Synthesizer__precompute_render
+        def delayed(q,style):clock[0]+=.95;return prepare(q,style)
+        synth._Synthesizer__precompute_render=delayed
+        render=synth._Synthesizer__render
+        def slow(a,start,stop):clock[0]+=.2*(stop-start);return render(a,start,stop)
+        synth._Synthesizer__render=slow
+        renderer=FeatureRenderer(synth,lambda:clock[0])
+        renderer.seconds_per_frame=.008
+        parts=list(renderer.chunks(self.query(),lead_ms=1000))
+        self.assertEqual(parts[0][0]['frameEnd'],12)
+        self.assertTrue(all(p['frameEnd']-p['frameStart']<=50 for p,_ in parts[1:]))
+        self.assertEqual(parts[-1][0]['frameEnd'],400)
+        self.assertGreater(renderer.seconds_per_frame,.08)
+
+    def test_prefetch_plan_has_no_gaps_or_extra_calls_for_every_allowed_length(self):
+        for count in range(1,MAX_FRAMES+1):
+            head=prefetch_head(count,1650,.008)
+            size=count;plan=[]
+            while size:
+                part=next_render_frames(size,len(plan),None,head)
+                self.assertTrue(1<=part<=min(192,size))
+                plan.append(part);size-=part
+            self.assertEqual(sum(plan),count)
+            self.assertLessEqual(len(plan),1+(max(0,count-12)+191)//192)
+            self.assertLessEqual((head+28)*.008,1.650*.7)
 
     def test_progress_precedes_native_rendering(self):
         synth=self.synth(24);events=[];original=synth._Synthesizer__render

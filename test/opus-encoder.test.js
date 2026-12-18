@@ -4,6 +4,7 @@ import {EventEmitter,getEventListeners} from 'node:events';
 import {Readable,PassThrough} from 'node:stream';
 import {Worker} from 'node:worker_threads';
 import OpusScript from 'opusscript';
+import {opusResource} from '../src/opus-resource.js';
 import {createSpeechEncoder} from '../src/opus-encoder.js';
 import {voiceThreads} from '../src/voice-threads.js';
 import {createPersistentVoice} from '../src/persistent-voice.js';
@@ -60,7 +61,7 @@ test('native failures and malformed worker responses never expose raw diagnostic
 test('PCM is sent to the worker in bounded chunks and the worker can be reused without reinitialization',async()=>{
   const f=fake({respond:(request,child)=>queueMicrotask(()=>child.emit('message',{sequence:request.sequence,packets:request.type==='chunk'?[Buffer.from([1,2,3])]:[]}))});
   f.ready();await f.codec.ready;for(let n=0;n<2;n++)await collect(f.codec.stream(Readable.from([Buffer.alloc(262144)])));
-  const chunks=f.sent.filter(r=>r.type==='chunk');assert.equal(chunks.length,8);assert.ok(chunks.every(r=>r.data.length===65536));assert.equal(f.sent.filter(r=>r.type==='start').length,2);assert.equal(f.terminated,0);assert.equal(f.timer.size,0);f.codec.close();
+  const chunks=f.sent.filter(r=>r.type==='chunk');assert.deepEqual(chunks.map(r=>r.data.length),[3840,65536,65536,65536,61696,3840,65536,65536,65536,61696]);assert.ok(chunks.every(r=>r.data.buffer.byteLength===r.data.length));assert.equal(f.sent.filter(r=>r.type==='start').length,2);assert.equal(f.terminated,0);assert.equal(f.timer.size,0);f.codec.close();
 });
 test('invalid PCM and concurrent streams fail without retaining an active worker',async()=>{
   const f=fake();f.ready();await f.codec.ready;const source=new PassThrough(),output=f.codec.stream(source),read=assert.rejects(collect(output),e=>e.code==='ENCODING');assert.throws(()=>f.codec.stream(Readable.from([pcm(960)])));f.codec.close();await read;assert.equal(source.destroyed,true);
@@ -90,4 +91,28 @@ test('malformed Opus CPU counters cannot cross the worker boundary as diagnostic
 test('an unavailable thread CPU counter never prevents real Opus audio from being encoded',async()=>{
   const codec=createSpeechEncoder({launch:()=>new Worker(new URL('./fixtures/opus-worker-no-cpu.js',import.meta.url),{env:{},stdout:true,stderr:true})});
   try{await codec.ready;const packets=await collect(codec.stream(Readable.from([pcm(960)])));assert.equal(packets.length,1);assert.deepEqual(codec.diagnostics,{});}finally{codec.close();}
+});
+
+test('an Opus resource uses the exact packet stream without format detection and keeps Discord silence padding',async()=>{
+  const packet=Buffer.from([7,8,9]),input=Readable.from([packet]);
+  const resource=opusResource(input);
+  assert.equal(resource.playStream,input);assert.deepEqual(resource.edges,[]);
+  assert.equal(resource.silencePaddingFrames,5);assert.equal(resource.metadata,null);
+  assert.deepEqual(await collect(resource.playStream),[packet]);
+});
+test('the first 20ms is released before further encoding and a sliced buffer is neither detached nor disclosed',async()=>{
+  const f=fake({respond:(value,child)=>{
+    if(value.type==='chunk'&&value.data.length!==3840)return;
+    queueMicrotask(()=>child.emit('message',{sequence:value.sequence,packets:value.type==='chunk'?[Buffer.from([42])]:[]}));
+  }});
+  f.ready();await f.codec.ready;
+  const parent=Buffer.alloc(200000,99),slice=parent.subarray(12,12+7680*3);slice.fill(7);
+  const output=f.codec.stream(Readable.from([slice])),iterator=output[Symbol.asyncIterator]();
+  assert.deepEqual((await iterator.next()).value,Buffer.from([42]));await tick();
+  const chunks=f.sent.filter(v=>v.type==='chunk');
+  assert.deepEqual(chunks.map(c=>c.data.length),[3840,slice.length-3840]);
+  assert.ok(chunks.every(c=>c.data.buffer.byteLength===c.data.length&&c.data.every(sample=>sample===7)));
+  assert.equal(parent[0],99);assert.equal(slice[0],7);
+  f.child.emit('message',{sequence:chunks[1].sequence,packets:[]});
+  assert.equal((await iterator.next()).done,true);f.codec.close();
 });

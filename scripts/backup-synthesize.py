@@ -50,6 +50,9 @@ def main():
         if not isinstance(token,int) or token<1: raise ValueError('Invalid request')
         text=request.get('text')
         if not isinstance(text,str) or not 1<=len(text)<=53: raise ValueError('Invalid length')
+        lead_ms=request.get('leadMs',0)
+        if type(lead_ms) is not int or not 0<=lead_ms<=2000: raise ValueError('Invalid prefetch lead')
+        began=time.monotonic()
         cpu_began=time.process_time()
         def cpu_ms():
             return max(0,round((time.process_time()-cpu_began)*1000))
@@ -61,7 +64,8 @@ def main():
                 index=0
                 def progress(data):
                     frame({'id':token,'type':'progress','stage':'synthesis','part':index,**data})
-                for _,wav in renderer.chunks(query,progress):
+                remaining=max(0,lead_ms-(time.monotonic()-began)*1000)
+                for _,wav in renderer.chunks(query,progress,lead_ms=remaining):
                     if len(wav)>4*1024*1024: raise ValueError('Audio too large')
                     frame({'id':token,'part':index,'synthesisCpuMs':cpu_ms()},wav)
                     index+=1

@@ -1,6 +1,7 @@
 import {Readable} from 'node:stream';
 import {createSpeechEncoder} from './opus-encoder.js';
-import {joinVoiceChannel,entersState,VoiceConnectionStatus,createAudioPlayer,createAudioResource,AudioPlayerStatus,StreamType,NoSubscriberBehavior} from '@discordjs/voice';
+import {opusResource} from './opus-resource.js';
+import {joinVoiceChannel,entersState,VoiceConnectionStatus,createAudioPlayer,AudioPlayerStatus,NoSubscriberBehavior} from '@discordjs/voice';
 import {watchBackupAudio} from './backup-health.js';
 import {backupFault} from './backup-fault.js';
 // The worker allows 15 seconds without a new WAV. Do not cut playback off before it.
@@ -14,7 +15,7 @@ export async function playBackupAudio(player,pcm,{signal,onStart},fault=()=>null
   signal.throwIfAborted();if(fault())throw fault();
   const source=Buffer.isBuffer(pcm)?Readable.from([pcm]):pcm;
   const codec=encoder??createSpeechEncoder({signal});let resource;
-  try{await codec.ready;signal.throwIfAborted();resource=createAudioResource(codec.stream(source,signal),{inputType:StreamType.Opus});}
+  try{await codec.ready;signal.throwIfAborted();resource=opusResource(codec.stream(source,signal));}
   catch(error){if(!encoder)codec.close();throw error;}
   // A stalled generator must fail rather than silently discard the rest of a message.
   const stop=()=>player.stop(true);signal.addEventListener('abort',stop,{once:true});

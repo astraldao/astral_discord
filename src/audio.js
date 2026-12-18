@@ -1,8 +1,9 @@
 import { Readable } from 'node:stream';
 import {createSpeechEncoder} from './opus-encoder.js';
+import {opusResource} from './opus-resource.js';
 import {
   joinVoiceChannel, entersState, VoiceConnectionStatus, createAudioPlayer,
-  createAudioResource, AudioPlayerStatus, StreamType, NoSubscriberBehavior,
+  AudioPlayerStatus, NoSubscriberBehavior,
 } from '@discordjs/voice';
 
 export async function connectSpeech(channel, pcm, signal) {
@@ -26,7 +27,7 @@ export async function connectSpeech(channel, pcm, signal) {
       async start() {
         signal?.throwIfAborted();
         if (fault) throw fault;
-        player.play(createAudioResource(encoder.stream(Readable.from([pcm]),signal), {inputType: StreamType.Opus}));
+        player.play(opusResource(encoder.stream(Readable.from([pcm]),signal)));
         await entersState(player, AudioPlayerStatus.Playing, signal ? AbortSignal.any([signal,AbortSignal.timeout(3000)]) : 3000);
         await entersState(player, AudioPlayerStatus.Idle, signal ? AbortSignal.any([signal,AbortSignal.timeout(25000)]) : 25000);
         if(fault)throw fault;

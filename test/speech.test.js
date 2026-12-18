@@ -28,3 +28,19 @@ test('WAV inspection returns a bounded PCM view without changing samples or copy
   const wav=wave(),before=Buffer.from(wav),pcm=wavPcm(wav);assert.equal(pcm.buffer,wav.buffer);assert.equal(pcm.byteOffset,wav.byteOffset+44);assert.equal(pcm.length,wav.length-44);assert.deepEqual(wav,before);assert.equal(pcm.readInt16LE(0),30000);
   const truncated=Buffer.from(wav);truncated.writeUInt32LE(wav.length,40);assert.throws(()=>wavPcm(truncated));const unsupported=Buffer.from(wav);unsupported.writeUInt16LE(1,22);assert.throws(()=>wavPcm(unsupported));
 });
+
+test('the gain table is bit-exact for stereo PCM, all sample values, overlapping fades and live volume changes',()=>{
+  for(const frames of [1,2,47,96,287,288,289,1919,1920,1921,35000]){
+    const wav=wave(frames);
+    for(let at=44;at<wav.length;at+=2)wav.writeInt16LE(((at-44)/2)%65536-32768,at);
+    for(const [volume,fadeMs] of [[10,1],[31,3],[60,20],[31,3]]){
+      const actual=gentlePcm(wav,volume,{fadeMs}),expected=Buffer.alloc(frames*4);
+      for(let offset=0;offset<expected.length;offset+=2){
+        const n=Math.floor(offset/4),fade=48*fadeMs;
+        const peak=Math.min(10000,Math.max(-10000,wav.readInt16LE(44+offset)*(volume/100)));
+        expected.writeInt16LE(Math.round(peak*Math.min(1,n/fade,(frames-1-n)/fade)),offset);
+      }
+      assert.ok(actual.equals(expected),`${frames} frames, level ${volume}`);
+    }
+  }
+});

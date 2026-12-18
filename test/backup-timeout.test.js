@@ -189,3 +189,20 @@ test('byte-fragmented and coalesced voice frames preserve streaming order, trans
   f.child.stdout.emit('data',Buffer.concat([first.subarray(-1),frame({id:f.writes[0].id,part:1},wave()),frame({id:f.writes[0].id,end:true})]));
   await job;assert.deepEqual(chunks,[wave(),wave()]);assert.equal(f.timer.count,0);assert.equal(f.child.kills,0);
 });
+
+test('prefetch passes only bounded unspent lead time to a feature renderer and never changes timeouts',async t=>{
+  const f=await fixture(t,'features');
+  const first=f.worker.stream('前',undefined,()=>{});
+  await tick();
+  const second=f.worker.stream('次',undefined,()=>{},{leadMs:1200});
+  f.timer.advance(300);f.emit({end:true});await first;await tick();
+  assert.equal(f.writes[0].leadMs,undefined);assert.equal(f.writes[1].leadMs,900);
+  f.emit(featureProgress(0,0,192,192));f.emit({part:0},wave(192*2048));f.emit({end:true});await second;
+  assert.equal(f.timer.count,0);
+  for(const leadMs of [-1,0,1.5,'75',2001,Infinity]){
+    const job=f.worker.stream('別の投稿',undefined,()=>{},{leadMs});await tick();
+    assert.equal(f.writes.at(-1).leadMs,undefined);f.emit({end:true});await job;
+  }
+  const packed=await fixture(t,'packed'),fallback=packed.worker.stream('例',undefined,()=>{},{leadMs:1000});
+  await tick();assert.equal(packed.writes[0].leadMs,undefined);packed.emit({end:true});await fallback;
+});

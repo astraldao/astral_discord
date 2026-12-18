@@ -1,0 +1,166 @@
+{
+  "date": "2026-12-18",
+  "baseline": "a9c1bf9def5a71ad58c855b5d33e7b03fd8d493d",
+  "script": "scripts/backup-latency-benchmark.js",
+  "voicevoxCore": "0.17.0",
+  "styleId": 3,
+  "cpuQuota": 2,
+  "scope": "起動準備後の投稿受信からローカルのプレイヤーが再生を開始するまで。権限確認は100msの模擬処理。Discord接続なし。各回は独立したプロセス。",
+  "groups": {
+    "first": [
+      "はい",
+      "こんにちは",
+      "よろしくお願いします。"
+    ],
+    "repeat": "firstと同じ文をもう一度",
+    "queue": [
+      "次の予定は午後八時からなのだ。",
+      "了解です。",
+      "ありがとう。"
+    ]
+  },
+  "notes": "各回のrowsは投稿順、callsは実際に合成した順。cpuMsは合成プロセスのCPU時間。最後の2スレッドの回は参考値。",
+  "runs": [
+    {
+      "version": "7.8.1",
+      "node": "v24.22.3",
+      "threads": 1,
+      "engine": "features",
+      "accessMs": 100,
+      "checks": 9,
+      "rows": [
+        {"group": "first", "startMs": 398, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 389, "playerMs": 8, "prefetched": false, "reused": false, "endMs": 1355},
+        {"group": "first", "startMs": 388, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 384, "playerMs": 3, "prefetched": false, "reused": false, "endMs": 2066},
+        {"group": "first", "startMs": 343, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 340, "playerMs": 3, "prefetched": false, "reused": false, "endMs": 3022},
+        {"group": "repeat", "startMs": 105, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 0, "playerMs": 4, "prefetched": false, "reused": true, "endMs": 661},
+        {"group": "repeat", "startMs": 112, "queuedMs": 0, "accessMs": 106, "firstAudioMs": 1, "playerMs": 5, "prefetched": false, "reused": true, "endMs": 1050},
+        {"group": "repeat", "startMs": 102, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 0, "playerMs": 2, "prefetched": false, "reused": true, "endMs": 1621},
+        {"group": "queue", "startMs": 417, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 413, "playerMs": 3, "prefetched": false, "reused": false, "endMs": 4655},
+        {"group": "queue", "startMs": 4759, "gapMs": 104, "queuedMs": 4654, "accessMs": 101, "firstAudioMs": 0, "playerMs": 3, "prefetched": true, "reused": false, "endMs": 5718},
+        {"group": "queue", "startMs": 5824, "gapMs": 106, "queuedMs": 5718, "accessMs": 101, "firstAudioMs": 1, "playerMs": 5, "prefetched": true, "reused": false, "endMs": 6801}
+      ],
+      "calls": [
+        {"group": "first", "parts": 2, "bytes": 83968, "cpuMs": 915},
+        {"group": "first", "parts": 2, "bytes": 155648, "cpuMs": 1232},
+        {"group": "first", "parts": 2, "bytes": 266240, "cpuMs": 1622},
+        {"group": "queue", "parts": 3, "bytes": 452608, "cpuMs": 2805},
+        {"group": "queue", "parts": 1, "bytes": 159744, "cpuMs": 896},
+        {"group": "queue", "parts": 2, "bytes": 155648, "cpuMs": 1214}
+      ]
+    },
+    {
+      "version": "7.8.0",
+      "node": "v24.22.3",
+      "threads": 1,
+      "engine": "features",
+      "accessMs": 100,
+      "checks": 9,
+      "rows": [
+        {"group": "first", "startMs": 426, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 302, "playerMs": 124, "prefetched": false, "endMs": 1233},
+        {"group": "first", "startMs": 367, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 362, "playerMs": 4, "prefetched": false, "endMs": 1924},
+        {"group": "first", "startMs": 342, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 337, "playerMs": 5, "prefetched": false, "endMs": 2838},
+        {"group": "repeat", "startMs": 355, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 349, "playerMs": 6, "prefetched": false, "endMs": 1310},
+        {"group": "repeat", "startMs": 390, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 386, "playerMs": 4, "prefetched": false, "endMs": 2028},
+        {"group": "repeat", "startMs": 380, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 375, "playerMs": 4, "prefetched": false, "endMs": 3139},
+        {"group": "queue", "startMs": 461, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 453, "playerMs": 6, "prefetched": false, "endMs": 4558},
+        {"group": "queue", "startMs": 4667, "gapMs": 108, "queuedMs": 4555, "accessMs": 100, "firstAudioMs": 1, "playerMs": 8, "prefetched": true, "endMs": 5622},
+        {"group": "queue", "startMs": 5728, "gapMs": 106, "queuedMs": 5619, "accessMs": 101, "firstAudioMs": 1, "playerMs": 4, "prefetched": true, "endMs": 6805}
+      ],
+      "calls": [
+        {"group": "first", "parts": 2, "bytes": 83968, "cpuMs": 764},
+        {"group": "first", "parts": 2, "bytes": 155648, "cpuMs": 1083},
+        {"group": "first", "parts": 2, "bytes": 266240, "cpuMs": 1448},
+        {"group": "repeat", "parts": 2, "bytes": 83968, "cpuMs": 868},
+        {"group": "repeat", "parts": 2, "bytes": 155648, "cpuMs": 1201},
+        {"group": "repeat", "parts": 2, "bytes": 266240, "cpuMs": 1739},
+        {"group": "queue", "parts": 3, "bytes": 452608, "cpuMs": 2689},
+        {"group": "queue", "parts": 2, "bytes": 159744, "cpuMs": 1184},
+        {"group": "queue", "parts": 2, "bytes": 155648, "cpuMs": 1306}
+      ]
+    },
+    {
+      "version": "7.8.0",
+      "node": "v24.22.3",
+      "threads": 1,
+      "engine": "features",
+      "accessMs": 100,
+      "checks": 9,
+      "rows": [
+        {"group": "first", "startMs": 537, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 386, "playerMs": 149, "prefetched": false, "endMs": 1330},
+        {"group": "first", "startMs": 392, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 387, "playerMs": 5, "prefetched": false, "endMs": 2128},
+        {"group": "first", "startMs": 433, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 425, "playerMs": 8, "prefetched": false, "endMs": 3225},
+        {"group": "repeat", "startMs": 390, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 383, "playerMs": 6, "prefetched": false, "endMs": 1308},
+        {"group": "repeat", "startMs": 359, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 352, "playerMs": 6, "prefetched": false, "endMs": 1974},
+        {"group": "repeat", "startMs": 415, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 410, "playerMs": 4, "prefetched": false, "endMs": 3112},
+        {"group": "queue", "startMs": 351, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 346, "playerMs": 4, "prefetched": false, "endMs": 4828},
+        {"group": "queue", "startMs": 4932, "gapMs": 105, "queuedMs": 4827, "accessMs": 101, "firstAudioMs": 1, "playerMs": 4, "prefetched": true, "endMs": 5890},
+        {"group": "queue", "startMs": 6000, "gapMs": 110, "queuedMs": 5889, "accessMs": 103, "firstAudioMs": 1, "playerMs": 7, "prefetched": true, "endMs": 7175}
+      ],
+      "calls": [
+        {"group": "first", "parts": 2, "bytes": 83968, "cpuMs": 879},
+        {"group": "first", "parts": 2, "bytes": 155648, "cpuMs": 1301},
+        {"group": "first", "parts": 2, "bytes": 266240, "cpuMs": 1810},
+        {"group": "repeat", "parts": 2, "bytes": 83968, "cpuMs": 865},
+        {"group": "repeat", "parts": 2, "bytes": 155648, "cpuMs": 1133},
+        {"group": "repeat", "parts": 2, "bytes": 266240, "cpuMs": 1710},
+        {"group": "queue", "parts": 3, "bytes": 452608, "cpuMs": 2972},
+        {"group": "queue", "parts": 2, "bytes": 159744, "cpuMs": 1249},
+        {"group": "queue", "parts": 2, "bytes": 155648, "cpuMs": 1414}
+      ]
+    },
+    {
+      "version": "7.8.1",
+      "node": "v24.22.3",
+      "threads": 1,
+      "engine": "features",
+      "accessMs": 100,
+      "checks": 9,
+      "rows": [
+        {"group": "first", "startMs": 339, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 331, "playerMs": 6, "prefetched": false, "reused": false, "endMs": 1277},
+        {"group": "first", "startMs": 375, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 372, "playerMs": 3, "prefetched": false, "reused": false, "endMs": 2014},
+        {"group": "first", "startMs": 396, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 392, "playerMs": 2, "prefetched": false, "reused": false, "endMs": 3214},
+        {"group": "repeat", "startMs": 105, "queuedMs": 0, "accessMs": 102, "firstAudioMs": 1, "playerMs": 2, "prefetched": false, "reused": true, "endMs": 663},
+        {"group": "repeat", "startMs": 103, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 0, "playerMs": 2, "prefetched": false, "reused": true, "endMs": 1042},
+        {"group": "repeat", "startMs": 103, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 0, "playerMs": 2, "prefetched": false, "reused": true, "endMs": 1623},
+        {"group": "queue", "startMs": 376, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 371, "playerMs": 3, "prefetched": false, "reused": false, "endMs": 4735},
+        {"group": "queue", "startMs": 4840, "gapMs": 105, "queuedMs": 4732, "accessMs": 103, "firstAudioMs": 0, "playerMs": 2, "prefetched": true, "reused": false, "endMs": 5799},
+        {"group": "queue", "startMs": 5904, "gapMs": 106, "queuedMs": 5796, "accessMs": 101, "firstAudioMs": 0, "playerMs": 5, "prefetched": true, "reused": false, "endMs": 6881}
+      ],
+      "calls": [
+        {"group": "first", "parts": 2, "bytes": 83968, "cpuMs": 828},
+        {"group": "first", "parts": 2, "bytes": 155648, "cpuMs": 1193},
+        {"group": "first", "parts": 2, "bytes": 266240, "cpuMs": 1806},
+        {"group": "queue", "parts": 3, "bytes": 452608, "cpuMs": 2875},
+        {"group": "queue", "parts": 1, "bytes": 159744, "cpuMs": 948},
+        {"group": "queue", "parts": 2, "bytes": 155648, "cpuMs": 1223}
+      ]
+    },
+    {
+      "version": "7.8.1",
+      "node": "v24.22.3",
+      "threads": 2,
+      "engine": "features",
+      "accessMs": 100,
+      "checks": 9,
+      "rows": [
+        {"group": "first", "startMs": 324, "queuedMs": 0, "accessMs": 114, "firstAudioMs": 316, "playerMs": 7, "prefetched": false, "reused": false, "endMs": 1119},
+        {"group": "first", "startMs": 332, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 325, "playerMs": 7, "prefetched": false, "reused": false, "endMs": 1785},
+        {"group": "first", "startMs": 315, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 312, "playerMs": 3, "prefetched": false, "reused": false, "endMs": 2674},
+        {"group": "repeat", "startMs": 103, "queuedMs": 0, "accessMs": 101, "firstAudioMs": 1, "playerMs": 2, "prefetched": false, "reused": true, "endMs": 662},
+        {"group": "repeat", "startMs": 105, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 0, "playerMs": 4, "prefetched": false, "reused": true, "endMs": 1041},
+        {"group": "repeat", "startMs": 106, "queuedMs": 0, "accessMs": 100, "firstAudioMs": 1, "playerMs": 5, "prefetched": false, "reused": true, "endMs": 1624},
+        {"group": "queue", "startMs": 267, "queuedMs": 0, "accessMs": 108, "firstAudioMs": 265, "playerMs": 2, "prefetched": false, "reused": false, "endMs": 3687},
+        {"group": "queue", "startMs": 3789, "gapMs": 103, "queuedMs": 3686, "accessMs": 100, "firstAudioMs": 1, "playerMs": 3, "prefetched": true, "reused": false, "endMs": 4728},
+        {"group": "queue", "startMs": 4832, "gapMs": 103, "queuedMs": 4728, "accessMs": 100, "firstAudioMs": 1, "playerMs": 3, "prefetched": true, "reused": false, "endMs": 5770}
+      ],
+      "calls": [
+        {"group": "first", "parts": 2, "bytes": 83968, "cpuMs": 1275},
+        {"group": "first", "parts": 2, "bytes": 155648, "cpuMs": 1872},
+        {"group": "first", "parts": 2, "bytes": 266240, "cpuMs": 2513},
+        {"group": "queue", "parts": 3, "bytes": 452608, "cpuMs": 3649},
+        {"group": "queue", "parts": 1, "bytes": 159744, "cpuMs": 1196},
+        {"group": "queue", "parts": 2, "bytes": 155648, "cpuMs": 1821}
+      ]
+    }
+  ]
+}

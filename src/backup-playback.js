@@ -4,7 +4,7 @@ import {backupFault} from './backup-fault.js';
 
 // Generate locally while authorizing, but never give the player audio until access passes.
 // One PCM stream per message avoids restarting the encoder and adding silence per segment.
-export async function streamBackupSpeech({text,signal,synth,voice,authorize,volume=()=>30,onStart=()=>{},now=()=>performance.now()}){
+export async function streamBackupSpeech({text,signal,synth,voice,authorize,pendingAccess,volume=()=>30,onStart=()=>{},now=()=>performance.now()}){
   signal.throwIfAborted();
   const began=now(),source=new PassThrough({highWaterMark:64*1024});
   source.on('error',()=>{});
@@ -28,6 +28,9 @@ export async function streamBackupSpeech({text,signal,synth,voice,authorize,volu
   const playing=(async()=>{
     await permitted;
     if(!await first)return; // Punctuation-only messages can have no pronounceable moras.
+    // Someone may have joined while the first audio was being synthesized.
+    let checking;
+    while((checking=pendingAccess?.())){await checking;signal.throwIfAborted();accessAt=now();}
     signal.throwIfAborted();
     await voice.play(source,{signal,onStart:()=>onStart({
       accessMs:Math.round(accessAt-began),firstAudioMs:Math.round(firstAt-began),

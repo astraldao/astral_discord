@@ -74,16 +74,18 @@ export function createPersistentVoice({launch=spawn,startupTimeout=90000,synthes
       },data=>{if(pending&&data.id===pending.id&&data.bytes>0)pending.stage='transfer';});
     }catch{fail(backupFault(null,'SYNTHESIS_PROTOCOL',snapshot(pending)));}
   });
-  function request(text,signal,onChunk){
+  function request(text,signal,onChunk,{leadMs=0}={}){
+    const received=now();
     const job=tail.then(async()=>{await ready;signal?.throwIfAborted();if(closed)throw failure;
       if(!Array.from(text).length||Array.from(text).length>53)throw new Error('音声の文字数が不正です。');
       return new Promise((resolve,reject)=>{
         const id=++serial,began=now(),job={id,resolve,reject,onChunk,part:0,bytes:0,signal,began,lastAudio:began,stage:runtime.protocol>=2?'waiting':'unknown',abort:()=>fail(signal.reason??new Error('読み上げを停止しました。'))};delete runtime.synthesisCpuMs;delete runtime.firstAudioCpuMs;pending=job;
         wait(job,firstAudioTimeout,'SYNTHESIS_START_TIMEOUT');job.limit=schedule(()=>fail(backupFault(null,'SYNTHESIS_LIMIT',{...snapshot(job),timerLateMs:Math.round(Math.max(0,now()-began-maxSynthesisTime))})),maxSynthesisTime);
         signal?.addEventListener('abort',job.abort,{once:true});
-        try{child.stdin.write(JSON.stringify({id,text,stream:!!onChunk})+'\n');}catch{fail(backupFault(null,'SYNTHESIS_EXIT',snapshot(job)));}
+        const spare=onChunk&&runtime.engine==='features'&&Number.isInteger(leadMs)&&leadMs>0&&leadMs<=2000?Math.floor(leadMs-Math.max(0,began-received)):0;
+        try{child.stdin.write(JSON.stringify({id,text,stream:!!onChunk,...(spare>0?{leadMs:spare}:{})})+'\n');}catch{fail(backupFault(null,'SYNTHESIS_EXIT',snapshot(job)));}
       });
     });tail=job.catch(()=>{});return job.then(wav=>{signal?.throwIfAborted();return wav;});
   }
-  return {ready,get diagnostics(){return snapshot(pending);},synthesize:(text,signal)=>request(text,signal),stream:(text,signal,onChunk)=>request(text,signal,onChunk),close(){fail(new Error('読み上げを停止しました。'));}};
+  return {ready,get diagnostics(){return snapshot(pending);},synthesize:(text,signal)=>request(text,signal),stream:(text,signal,onChunk,options)=>request(text,signal,onChunk,options),close(){fail(new Error('読み上げを停止しました。'));}};
 }

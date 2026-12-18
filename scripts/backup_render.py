@@ -11,13 +11,27 @@ CONTEXT_FRAMES = 28  # Core 0.17 renders 14 extra frames on each side.
 FRAME_RATE = 93.75
 
 
-def next_render_frames(remaining, part, previous_rate):
+def prefetch_head(frames, lead_ms, seconds_per_frame):
+    """Spend only spare playback time, reserving 30% for scheduling jitter."""
+    if not seconds_per_frame or lead_ms <= 0:
+        return 0
+    budget = min(2000, lead_ms) * .0007
+    size = min(frames, MAX_CHUNK_FRAMES, int(budget / seconds_per_frame) - CONTEXT_FRAMES)
+    return size if size >= min(frames, 48) else 0
+
+
+def next_render_frames(remaining, part, previous_rate, head=0):
     if part == 0:
-        return min(FIRST_FRAMES, remaining)
+        return min(head or FIRST_FRAMES, remaining)
     cap = MAX_CHUNK_FRAMES
     # Preserve the conservative 10s target and the existing 15s hard deadline.
     if previous_rate and previous_rate > 0:
         cap = min(cap, max(16, int(10 / previous_rate)))
+    if head:
+        # The initial ramp is already buffered. Balance the remaining calls
+        # instead of spending a separate native call on another short ramp.
+        calls = (remaining + cap - 1) // cap
+        return (remaining + calls - 1) // calls
     if part > 1:
         return min(remaining, cap)
     count = (remaining + cap - 1) // cap
@@ -87,7 +101,7 @@ class PackedRenderer:
     def __init__(self, synth):
         self.synth = synth
 
-    def chunks(self, query, on_progress=lambda _: None):
+    def chunks(self, query, on_progress=lambda _: None, *, lead_ms=0):
         for part in packed_queries(query):
             progress = {'moras': sum(len(p.moras) for p in part.accent_phrases)}
             on_progress(progress)
@@ -103,17 +117,22 @@ class FeatureRenderer:
         if not callable(self.precompute) or not callable(self.render):
             raise ValueError('Unavailable renderer')
         self.clock = clock
+        self.seconds_per_frame = None
 
-    def chunks(self, query, on_progress=lambda _: None):
+    def chunks(self, query, on_progress=lambda _: None, *, lead_ms=0):
         if not any(p.moras for p in query.accent_phrases):
             return
+        began = self.clock() if lead_ms else 0
         feature = self.precompute(query, 3)
         count = feature.frame_length
         if type(count) is not int or not 1 <= count <= MAX_FRAMES or feature.frame_rate != FRAME_RATE:
             raise ValueError('Invalid feature dimensions')
+        if lead_ms:
+            lead_ms -= max(0, self.clock() - began) * 1000
+        head = prefetch_head(count, lead_ms, self.seconds_per_frame)
         start, part, previous_rate = 0, 0, None
         while start < count:
-            size = next_render_frames(count - start, part, previous_rate)
+            size = next_render_frames(count - start, part, previous_rate, head)
             stop = min(count, start + size)
             progress = {'frameStart': start, 'frameEnd': stop, 'frames': count}
             on_progress(progress)
@@ -123,6 +142,11 @@ class FeatureRenderer:
             if not isinstance(pcm, bytes) or len(pcm) != (stop - start) * 2048:
                 raise ValueError('Invalid rendered audio')
             previous_rate = elapsed / (stop - start)
+            if elapsed:
+                # React immediately to slowdowns, but do not extrapolate from
+                # one unusually fast native call when preparing the next post.
+                rate = elapsed / (size + CONTEXT_FRAMES)
+                self.seconds_per_frame = max(rate, ((self.seconds_per_frame or rate) + rate) / 2)
             output = io.BytesIO()
             with wave.open(output, 'wb') as target:
                 target.setnchannels(2)

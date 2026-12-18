@@ -23,7 +23,7 @@ parentPort.on('message',request=>{
       if(!encoder||owner!==request.id)throw new Error();
       if(request.type==='chunk'){
         if(!(request.data instanceof Uint8Array)||!request.data.length||request.data.length>65536||request.data.length%4||(total+=request.data.length)>8*1024*1024)throw new Error();
-        const pcm=Buffer.concat([tail,request.data]);let at=0;
+        const pcm=tail.length?Buffer.concat([tail,request.data]):Buffer.from(request.data.buffer,request.data.byteOffset,request.data.byteLength);let at=0;
         while(at+frameBytes<=pcm.length){packets.push(encoder.encode(pcm.subarray(at,at+frameBytes),960));at+=frameBytes;}
         tail=Buffer.from(pcm.subarray(at));
       }else if(request.type==='end'){

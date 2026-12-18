@@ -287,3 +287,55 @@ test('unchanged VC membership skips access requests while joins and bot server m
     await f.reader.close();
   }
 });
+
+test('identical short posts reuse complete audio only within this session, with new permissions and current volume every time',async()=>{
+  let volume=20,checks=0,calls=0;
+  const heard=[],wav=wave();wav.writeInt16LE(5000,44+1000);
+  const f=await fixture({volume:()=>volume,authorize:async()=>{checks++;},
+    worker:()=>({ready:Promise.resolve(),stream:async(_,__,chunk)=>{calls++;chunk(wav);},close(){}}),
+    speaker:async()=>({healthy:()=>true,close(){},async play(source,o){o.onStart();for await(const chunk of source)heard.push(chunk.readInt16LE(1000));}})});
+  const setup=checks;
+  f.message('同じ本文');await f.reader.idle();volume=60;f.message('同じ本文');await f.reader.idle();
+  assert.deepEqual(heard,[1000,3000]);assert.equal(calls,1);assert.equal(checks,setup+2);
+  assert.equal(f.reader.state.metrics.reused,1);assert.equal(f.reader.state.metrics.lastParts.reused,true);
+  const detail=Object.assign(i('unused'),{customId:`read:details:${f.reader.state.id}`});
+  await f.reader.handle(detail);assert.match(JSON.stringify(detail.replies),/同じ短文の再利用 使用/);assert.doesNotMatch(JSON.stringify(detail.replies),/同じ本文/);
+  f.setTime(60001);f.message('同じ本文');await f.reader.idle();assert.equal(calls,2);
+  const clips=f.reader.state.clips;await f.reader.close();assert.equal(clips.bytes,0);
+  await f.reader.handle(i('start'));f.message('同じ本文');await f.reader.idle();assert.equal(calls,3);
+  await f.reader.close();
+});
+test('duplicate posts arriving together each play to completion in order and a revoked permission blocks even a cache hit',async()=>{
+  let allow=true,release,played=0;
+  const f=await fixture({authorize:async()=>{if(!allow)throw Error('no access');},
+    speaker:async()=>({healthy:()=>true,close(){},async play(source,o){o.onStart();if(++played===1)await new Promise(resolve=>release=resolve);}})});
+  f.message('はい');f.message('はい');f.message('次');await tick();
+  assert.deepEqual(f.spoken,['はい']);assert.equal(played,1);assert.equal(f.reader.state.queue[0].reused,true);
+  release();await f.reader.idle();assert.deepEqual(f.spoken,['はい','次']);assert.equal(played,3);
+  assert.equal(f.reader.state.metrics.reused,1);assert.equal(f.reader.state.metrics.prefetched,2);
+  const clips=f.reader.state.clips;allow=false;f.message('はい');await f.reader.idle();
+  assert.equal(f.reader.active,false);assert.equal(played,3);assert.equal(clips.bytes,0);
+});
+test('a membership change during synthesis gates playback and coalesces subsequent changes without carrying permission forward',async()=>{
+  let checks=0,release,deliver,played=0;
+  const f=await fixture({authorize:async()=>{
+    if(++checks===4)await new Promise(resolve=>release=resolve);
+    if(checks===5)throw Error('new listener denied');
+  },worker:()=>({ready:Promise.resolve(),close(){},stream:async(_,__,chunk)=>{await new Promise(resolve=>deliver=resolve);chunk(wave());}}),
+  speaker:async()=>({healthy:()=>true,close(){},async play(_,o){played++;o.onStart();}})});
+  f.message('権限確認中');await tick();assert.equal(checks,3);
+  const join=f.reader.onVoiceChange({channelId:null},{guild:{id:'guild'},id:'new',channelId:'voice'});
+  const changed=[f.reader.revalidate(),f.reader.revalidate()];
+  deliver();await tick();assert.equal(played,0);assert.equal(checks,4);
+  release();await Promise.all([join,...changed,f.reader.idle()]);
+  assert.equal(checks,5);assert.equal(played,0);assert.equal(f.reader.active,false);
+});
+test('only prefetching a different queued post can spend buffered audio time, bounded at two seconds',async()=>{
+  const leads=[];
+  const f=await fixture({worker:()=>({ready:Promise.resolve(),close(){},async stream(text,signal,chunk,options){
+    leads.push(options.leadMs);for(let i=0;i<40;i++)chunk(wave());
+  }})});
+  f.message('最初');f.message('次');await f.reader.idle();
+  assert.deepEqual(leads,[0,2000]);f.message('待機後');await f.reader.idle();assert.equal(leads[2],0);
+  await f.reader.close();
+});

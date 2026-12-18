@@ -20,6 +20,7 @@ function playbackStats(backup){
   const m=backup.metrics,valid=n=>Number.isSafeInteger(n)&&n>=0;
   if(!backup.active||!m||!valid(m.started)||!valid(m.overBudget)||m.overBudget>m.started||!valid(m.dropped))return null;
   const stats={started:m.started,overBudget:m.overBudget,dropped:m.dropped,paused:backup.paused===true};
+  if(valid(m.reused)&&m.reused<=m.started)stats.reused=m.reused;
   if(valid(backup.waiting)&&backup.waiting<=8)stats.waiting=backup.waiting;
   if(m.started&&valid(m.lastMs)&&valid(m.lastParts?.queuedMs)&&m.lastParts.queuedMs<=m.lastMs){
     stats.lastMs=m.lastMs;stats.queuedMs=m.lastParts.queuedMs;
@@ -33,6 +34,7 @@ function playbackSummary(stats){
   else{
     lines.push(`受信から300ms以内に再生開始 **${stats.started-stats.overBudget}/${stats.started}件**`);
     if(stats.lastMs!==undefined)lines.push(`直近 **${stats.lastMs}ms** · 順番待ち ${stats.queuedMs}ms · 待機後の処理 ${stats.lastMs-stats.queuedMs}ms`);
+    if(stats.reused)lines.push(`同じ短文の音声を再利用 **${stats.reused}件**`);
     lines.push('今回の読み上げ開始以降の記録です。端末までの通信時間は含みません。');
   }
   return lines.join('\n')+'\n';

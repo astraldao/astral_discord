@@ -29,16 +29,33 @@ export function createSpeechEncoder({signal,launch=()=>new Worker(new URL('./opu
     if(closed||pending)return Promise.reject(failure());
     return new Promise((resolve,reject)=>{
       const seq=++sequence;pending={sequence:seq,resolve,reject,timer:schedule(close,requestTimeout)};
-      try{child.postMessage({id,sequence:seq,type,...(data?{data}:{})});}catch{close();}
+      try{
+        // A Buffer subarray can point at an entire announcement. Transfer only
+        // the requested PCM bytes, never detach a caller's (possibly pooled) data.
+        if(data){
+          const bytes=new Uint8Array(data);
+          child.postMessage({id,sequence:seq,type,data:bytes},[bytes.buffer]);
+        }else child.postMessage({id,sequence:seq,type});
+      }catch{close();}
     });
   }
   return {ready,close,get diagnostics(){return {...(warmupCpuMs!==undefined?{warmupCpuMs}:{}),...(processCpuKnown&&processCpuUs!==null?{processCpuMs:Math.round(processCpuUs/1000)}:{})};},stream(source,abort=signal){
-    abort?.throwIfAborted();if(closed||current)throw failure();processCpuUs=null;processCpuKnown=true;const id=++serial;let finished=false;
+    abort?.throwIfAborted();if(closed||current)throw failure();processCpuUs=null;processCpuKnown=true;const id=++serial;let finished=false,firstBytes=3840;
     const stop=()=>output.destroy(failure()),sourceError=()=>output.destroy(failure());
     const output=new Transform({readableObjectMode:true,readableHighWaterMark:16,writableHighWaterMark:65536,
       construct(callback){ready.then(()=>request(id,'start')).then(()=>callback(),()=>callback(failure()));},
       transform(chunk,encoding,callback){
-        (async()=>{if(!Buffer.isBuffer(chunk)||chunk.length%4||chunk.length>8*1024*1024)throw failure();for(let at=0;at<chunk.length;at+=65536){abort?.throwIfAborted();for(const packet of await request(id,'chunk',chunk.subarray(at,at+65536)))this.push(packet);}})().then(()=>callback(),()=>callback(failure()));
+        (async()=>{
+          if(!Buffer.isBuffer(chunk)||chunk.length%4||chunk.length>8*1024*1024)throw failure();
+          // Deliver the first 20 ms as soon as it encodes, then use larger batches.
+          for(let at=0;at<chunk.length;){
+            abort?.throwIfAborted();
+            const length=Math.min(firstBytes||65536,chunk.length-at);
+            for(const packet of await request(id,'chunk',chunk.subarray(at,at+length)))this.push(packet);
+            if(firstBytes)firstBytes-=length;
+            at+=length;
+          }
+        })().then(()=>callback(),()=>callback(failure()));
       },
       flush(callback){request(id,'end').then(packets=>{for(const packet of packets)this.push(packet);finished=true;callback();},()=>callback(failure()));},
       destroy(error,callback){source.unpipe(this);source.removeListener('error',sourceError);abort?.removeEventListener('abort',stop);source.destroy();if(current===this)current=null;if(!finished)close();callback(error);},
