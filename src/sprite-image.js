@@ -26,6 +26,28 @@ export function encodePng(pixels,width,height,{palette,lookup,exact}={}){
       for(let c=0;c<channels;c++)raw[out++]=(pixels[from+c]-(x?pixels[from-4+c]:0))&255;
     }
   }
+  return png(raw,width,height,channels,palette);
+}
+// Calendar drawing uses a known, opaque palette. Keep one byte per pixel
+// throughout, skipping both the alpha scan and full-frame RGB conversion.
+export function encodeIndexedPng(pixels,width,height,palette){
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>2097152||!Buffer.isBuffer(pixels)||pixels.length!==width*height)throw new Error('画像のサイズが不正です。');
+  if(!Buffer.isBuffer(palette)||palette.length<3||palette.length>768||palette.length%3)throw new Error('画像の配色が不正です。');
+  const size=palette.length/3,raw=Buffer.allocUnsafe((width+1)*height);
+  let offset=0;
+  for(let from=0;from<pixels.length;){
+    raw[offset++]=1;
+    let previous=0;
+    const end=from+width;
+    for(;from<end;from++){
+      const index=pixels[from];
+      if(index>=size)throw new Error('画像の配色が不正です。');
+      raw[offset++]=index-previous;previous=index;
+    }
+  }
+  return png(raw,width,height,1,palette);
+}
+function png(raw,width,height,channels,palette){
   const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=channels===1?3:channels===3?2:6;
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),...(channels===1?[chunk('PLTE',palette)]:[]),chunk('IDAT',deflateSync(raw,{level:3})),chunk('IEND',Buffer.alloc(0))]);
 }

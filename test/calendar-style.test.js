@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {inflateSync} from 'node:zlib';
 import {calendarImage,calendarAlt} from '../src/calendar-image.js';
-import {encodePng} from '../src/sprite-image.js';
+import {encodePng,encodeIndexedPng} from '../src/sprite-image.js';
 const event=(id,date,extra={})=>({id,title:id,date,start:null,end:null,...extra});
 function contents(buffer){
   let at=8,palette;const data=[];
@@ -49,4 +49,15 @@ test('invalid exact palettes reject before encoding and optional empty maps keep
   const pixels=Buffer.from([255,255,255,255]),palette=Buffer.from([255,255,255]),lookup=Buffer.alloc(32768);
   for(const exact of [{},new Map([[-1,0]]),new Map([[0.5,0]]),new Map([[0,1]]),new Map([[0,-1]]),new Map(Array.from({length:257},(_,n)=>[n,0]))])assert.throws(()=>encodePng(pixels,1,1,{palette,lookup,exact}));
   assert.throws(()=>encodePng(pixels,1,1,{exact:new Map()}));assert.deepEqual(encodePng(pixels,1,1,{palette,lookup,exact:new Map()}),encodePng(pixels,1,1,{palette,lookup}));
+});
+
+test('direct indexed encoding preserves all palette entries and PNG bytes including negative steps and row resets',()=>{
+  const palette=Buffer.from(Array.from({length:256},(_,n)=>[n,255-n,n]).flat());
+  const exact=new Map(Array.from({length:256},(_,n)=>[n<<16|(255-n)<<8|n,n]));
+  const pixels=Buffer.from(Array.from({length:1024},(_,n)=>n*89%256)),before=Buffer.from(pixels);
+  const rgba=Buffer.from([...pixels].flatMap(n=>[n,255-n,n,255]));
+  assert.deepEqual(encodeIndexedPng(pixels,32,32,palette),encodePng(rgba,32,32,{palette,exact,lookup:Buffer.alloc(32768)}));
+  assert.deepEqual(pixels,before);
+  for(const [w,h,p] of [[32,31,palette],[1,1024,palette.subarray(0,765)],[32,32,Buffer.alloc(0)],[32,32,Buffer.alloc(771)],[32,32,Buffer.alloc(767)],[32,32,null],[0,1024,palette],[1.5,1,palette]])assert.throws(()=>encodeIndexedPng(pixels,w,h,p));
+  assert.throws(()=>encodeIndexedPng(Buffer.alloc(2097153),2097153,1,palette));
 });

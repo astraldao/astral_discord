@@ -99,7 +99,9 @@ export function scheduleScreen(s,store,note=''){
       if(!e)throw new ScheduleError('予定が削除されています。一覧から開き直してください。');
       const selected=selectedScheduleEvents(c,s),index=selected.findIndex(v=>v.id===e.id),stage=s.colorStage;if(!stage||stage.calendarId!==c.id||stage.eventId!==e.id||stage.revision!==e.revision||stage.turn!==s.turn)s.colorStage={calendarId:c.id,eventId:e.id,revision:e.revision,turn:s.turn};
       m=payload(`📅  ${safe(e.title)}`,`${intro}**${dateLabel(e)} · ${e.date.slice(0,4)}年**\n**${eventTime(e)}** · 日本時間${e.color?`\n${scheduleColors[e.color].emoji} ${scheduleColors[e.color].label}`:''}\n\n${index>=0?`表示範囲の ${index+1}/${selected.length}件目`:'この予定は現在の一覧の表示条件外です。'}`,{components:[
-        row(...(admin?[button(s,'edit-event','予定を編集',ButtonStyle.Primary)]:[]),button(s,'list','一覧へ戻る'),...(s.viaMenu?[new ButtonBuilder().setCustomId('menu:calendar').setLabel('予定表を選ぶ').setStyle(ButtonStyle.Secondary)]:[])),
+        row(...(admin?[button(s,'edit-event','予定を編集',ButtonStyle.Primary)]:[]),
+          ...(s.viaMenu&&s.agendaBack?[new ButtonBuilder().setCustomId(s.agendaBack).setLabel('まとめに戻る').setStyle(ButtonStyle.Primary)]:[]),
+          button(s,'list',s.agendaBack?'月の一覧':'一覧へ戻る'),...(s.viaMenu?[new ButtonBuilder().setCustomId('menu:calendar').setLabel(s.agendaBack?'予定表選択':'予定表を選ぶ').setStyle(ButtonStyle.Secondary)]:[])),
         row(button(s,'event-prev','前の予定').setDisabled(index<=0),button(s,'event-next','次の予定').setDisabled(index<0||index===selected.length-1)),
         actionPicker(`schedule:${s.id}:${s.turn}:actions`,scheduleActions(s,c),'予定の操作を選ぶ'),
         ...(admin?[row(new StringSelectMenuBuilder().setCustomId(`schedule:${s.id}:${s.turn}:event-color`).setPlaceholder('予定の色を選ぶ').addOptions({label:'自動（予定名で決まる）',value:'auto',default:!e.color},...Object.entries(scheduleColors).map(([value,color])=>({label:color.label,emoji:color.emoji,value,default:value===e.color}))))]:[]),
@@ -192,14 +194,27 @@ function modal(s,kind,store,today){
   else if(kind==='month')m.addComponents(input('value','表示月（YYYY/MM）',7,c.publications.find(p=>p.id===s.publicationId).month));
   else m.addComponents(input('value','予定表の名前',60,kind==='rename'?c.title:''));return m;
 }
-export function createScheduleController({guild,store,now=()=>Date.now(),readImport=readScheduleAttachment,sharedAccess=i=>sharedScheduleAccess(guild,i),refreshShared,access=async(i,admin)=>{const member=await guild.members.fetch({user:i.user.id,force:true}),channel=await guild.channels.fetch(i.channelId,{force:true});if(!channel?.permissionsFor(member)?.has(P.ViewChannel)||admin&&!member.permissions.has(P.Administrator))throw new ScheduleError(admin?'管理者権限がありません。':'このチャンネルでは予定表を閲覧できません。');}}){
+export function createScheduleController({guild,store,now=()=>Date.now(),readImport=readScheduleAttachment,sharedAccess=i=>sharedScheduleAccess(guild,i),refreshShared,access=async(i,admin)=>{if(!admin)return sharedAccess(i);const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels.fetch(i.channelId,{force:true})]);if(!channel?.permissionsFor(member)?.has(P.ViewChannel)||admin&&!member.permissions.has(P.Administrator))throw new ScheduleError(admin?'管理者権限がありません。':'このチャンネルでは予定表を閲覧できません。');}}){
   const sessions=new GameSessions(now);let refreshTail=Promise.resolve(),importing=false,nextImport=0;
-  const authorize=async(i,admin,viaMenu)=>{
+  const authorize=async(i,admin)=>{
     const grant=await access(i,admin);
     // The network runtime already checks channel visibility and message history for a viewer.
-    if(viaMenu)return grant?.channel&&grant.bot?grant:sharedAccess(i);
+    if(!admin&&(!grant?.channel||!grant.bot))return sharedAccess(i);
+    return grant;
   };
-  const get=(id,i)=>{let s;try{s=sessions.get(id,i.user.id);}catch{throw new ScheduleError('この画面は終了しています。閲覧用は元の予定表の「カレンダーを開く」から、管理用は予定表を開き直してください。');}if(s.channelId!==i.channelId)throw new ScheduleError('元のチャンネルから操作してください。');if(s.scope==='viewer'){const p=store.publication(s.publicationId);if(p.status!=='ready'||p.channelId!==i.channelId||p.calendarId!==s.calendarId)throw new ScheduleError('この予定表は公開されていません。');}return s;};
+  const get=(id,i)=>{let s;try{s=sessions.get(id,i.user.id);}catch{throw new ScheduleError('この画面は終了しています。閲覧用は元の予定表の「カレンダーを開く」から、管理用は予定表を開き直してください。');}if(s.channelId!==i.channelId)throw new ScheduleError('元のチャンネルから操作してください。');if(s.scope==='viewer'){const p=store.publication(s.publicationId);if(p.status!=='ready'||p.channelId!==i.channelId||p.calendarId!==s.calendarId||p.messageId!==s.sourceMessageId)throw new ScheduleError('この予定表は公開されていません。');}return s;};
+  async function verifySession(i,s){
+    const grant=await authorize(i,s.scope==='admin');
+    get(s.id,i);
+    // A publication can remain in the store after its Discord message has
+    // disappeared. Revalidate the source before rendering, exporting or
+    // recovering a viewer screen, including visits from the channel agenda.
+    if(s.scope==='viewer'){
+      if(!grant?.channel||!grant.bot)throw new ScheduleError('元の共有投稿を確認できません。');
+      await sharedScheduleMessage(grant.channel,grant.bot,store.publication(s.publicationId));
+      get(s.id,i);
+    }
+  }
   const channelFor=async id=>{const c=await guild.channels.fetch(id,{force:true}),me=await guild.members.fetchMe({force:true});if((c?.guildId??c?.guild?.id)!==guild.id||c?.type!==ChannelType.GuildText||!c.permissionsFor(me)?.has([P.ViewChannel,P.SendMessages,P.EmbedLinks,P.ReadMessageHistory,P.AttachFiles]))throw new ScheduleError('送信先とBotの閲覧・送信・埋め込み・履歴・ファイル添付権限を確認してください。');return c;};
   async function ack(i){if(i.deferred||i.replied)return;if(i.message?.flags?.has(MessageFlags.Ephemeral))await i.deferUpdate();else await i.deferReply({flags:MessageFlags.Ephemeral});}
   async function error(i,e){let admin=false;try{await access(i,true);admin=true;}catch{}const m={...payload('📅  予定表',safe(scheduleErrorMessage(e)).slice(0,700),{state:'error',components:[row(...(admin?[adminFeatureButton('open-schedule'),adminSectionButton('schedule')]:[]),menuHomeButton())]}),attachments:[]};if(i.deferred||i.replied)await i.editReply(m);else await i.reply({...m,flags:MessageFlags.Ephemeral});}
@@ -235,7 +250,7 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
     delete s.form;delete s.deleteStage;delete s.publishStage;delete s.cancelRevision;delete s.unpublishStage;delete s.repeat;delete s.repeatStage;delete s.importStage;delete s.importPage;delete s.importIndex;delete s.bulk;delete s.bulkStage;delete s.restoreStage;delete s.conflictReport;delete s.historyClearStage;s.turn++;
     s.today=new Date(now()+9*3600000).toISOString().slice(0,10);if(s.period==='upcoming'){const range=scheduleUpcoming(s.today);if(!s.query&&range.rangeStart!==s.rangeStart)s.page=0;Object.assign(s,range,{month:range.rangeStart.slice(0,7)});}return scheduleScreen(s,store,note);
   }
-  async function open(i,admin=true,pubId,viaMenu=false,highlight){try{await ack(i);const grant=await authorize(i,admin,viaMenu);if([...sessions.sessions.values()].some(s=>s.userId===i.user.id&&s.busy))throw new ScheduleError('前の操作を処理中です。');const previous=admin?sessions.resume(i.user.id,i.channelId,s=>s.scope==='admin'):null;if(previous){await i.editReply(resumedScreen(previous));return;}let p;if(!admin){
+  async function open(i,admin=true,pubId,viaMenu=false,highlight){try{await ack(i);const grant=await authorize(i,admin);if([...sessions.sessions.values()].some(s=>s.userId===i.user.id&&s.busy))throw new ScheduleError('前の操作を処理中です。');const previous=admin?sessions.resume(i.user.id,i.channelId,s=>s.scope==='admin'):null;if(previous){await i.editReply(resumedScreen(previous));return;}let p;if(!admin){
       p=store.publication(pubId);if(p.status!=='ready'||p.channelId!==i.channelId||!viaMenu&&i.message?.id!==p.messageId)throw new ScheduleError('このチャンネルの予定表から開いてください。');
       if(viaMenu){const {channel,bot}=grant;await sharedScheduleMessage(channel,bot,p);await sharedAccess(i);const latest=store.publication(pubId);if(latest.status!=='ready'||latest.channelId!==i.channelId||latest.calendarId!==p.calendarId||latest.messageId!==p.messageId)throw new ScheduleError('共有の状態が変わりました。メニューから開き直してください。');p=latest;}
     }
@@ -247,15 +262,16 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
       const month=event.date.slice(0,7);
       const index=eventsFor(calendar,month).findIndex(e=>e.id===event.id);
       focus={view:'event',eventId:event.id,month,page:Math.floor(index/8),display:'list'};
+      if(typeof highlight.back==='string'&&/^calendars:[a-f0-9-]{12}:\d{1,6}:reload$/u.test(highlight.back))focus.agendaBack=highlight.back;
     }
-    const s=sessions.create(i.user.id);Object.assign(s,{scope:admin?'admin':'viewer',readOnly:admin&&store.readOnly===true,viaMenu,channelId:i.channelId,guildId:guild.id,turn:0,today:new Date(now()+9*3600000).toISOString().slice(0,10),month:p?.month??currentScheduleMonth(now()),view:admin?'home':'list',...(p?{calendarId:p.calendarId,publicationId:p.id}:{}),...focus});await i.editReply(scheduleScreen(s,store));}catch(e){await error(i,e);}}
-  async function handle(i){if(i.customId.startsWith('schedule:panel:')){await open(i,false,i.customId.slice(15));return;}let s,locked=false;try{
+    const s=sessions.create(i.user.id);Object.assign(s,{scope:admin?'admin':'viewer',readOnly:admin&&store.readOnly===true,viaMenu,channelId:i.channelId,guildId:guild.id,turn:0,today:new Date(now()+9*3600000).toISOString().slice(0,10),month:p?.month??currentScheduleMonth(now()),view:admin?'home':'list',...(p?{calendarId:p.calendarId,publicationId:p.id,sourceMessageId:p.messageId}:{}),...focus});await i.editReply(scheduleScreen(s,store));}catch(e){await error(i,e);}}
+  async function handle(i){if(i.customId.startsWith('schedule:panel:')){await open(i,false,i.customId.slice(15));return;}let s,locked=false,verified=false;try{
     const [,id,turn,incoming,token]=i.customId.split(':');s=get(id,i);let action=incoming;if(s.busy)throw new ScheduleError('前の操作を処理中です。');s.busy=true;locked=true;
     if(action==='actions'){action=selectedAction(i.values,scheduleActions(s,store.calendar(s.calendarId)));if(!action)throw new ScheduleError('この画面の操作一覧から選び直してください。');}
-    const forms=['new-calendar','rename','new-event','edit-event','edit-month','recover','month-jump','day-jump','search','copy-event','repeat-count','bulk-days','import'];if(!forms.includes(action))await ack(i);await authorize(i,s.scope==='admin',s.viaMenu);get(id,i);if(String(s.turn)!==turn)throw new ScheduleError('古い画面です。元のメニューから開き直してください。');
+    const forms=['new-calendar','rename','new-event','edit-event','edit-month','recover','month-jump','day-jump','search','copy-event','repeat-count','bulk-days','import'];if(!forms.includes(action))await ack(i);await verifySession(i,s);verified=true;if(String(s.turn)!==turn)throw new ScheduleError('古い画面です。元のメニューから開き直してください。');
     const admin=s.scope==='admin',readonly=['list','event','event-prev','event-next','export-event','days','days-date','days-toggle','days-prev','days-next','days-month-prev','days-month-next','days-month-current','period','week-prev','week-next','week-current','upcoming-current','month-prev','month-next','month-current','month-jump','day-jump','day-today','day-tomorrow','weekend','day-clear','display','prev','next','tools','export','search','search-clear'];if(!admin&&!readonly.includes(action)&&!(action==='form'&&['navigate','day','search'].includes(s.form?.kind)))throw new ScheduleError('予定表の編集は管理者専用です。');
     if(s.readOnly&&!readonly.includes(action)&&!['home','calendar','sharing','publish','channel','send','publications','publication','refresh-posts','edit-month','recover','cancel-pending','confirm-cancel','publication-back','unpublish','confirm-unpublish'].includes(action)&&!(action==='form'&&['navigate','day','search','month','recover'].includes(s.form?.kind)))throw new ScheduleError('予定の編集はメインサーバーで行ってください。');
-    const check=async()=>{await authorize(i,admin,s.viaMenu);if(get(id,i)!==s)throw new ScheduleError('操作画面が変更されました。予定表を開き直してください。');};let note='',download=false,downloadEventId=null;
+    const check=async()=>{await authorize(i,admin);if(get(id,i)!==s)throw new ScheduleError('操作画面が変更されました。予定表を開き直してください。');};let note='',download=false,downloadEventId=null;
     const importCheck=async stage=>{await check();if(s.importStage!==stage||!['import-preview','import-detail'].includes(s.view)||stage.calendarId!==s.calendarId)throw new ScheduleError('取り込みの確認画面が変更されました。ファイルを選び直してください。');};
     if(action==='import'){
       if(!['tools','import-preview','import-detail'].includes(s.view))throw new ScheduleError('検索・取り出しから操作してください。');
@@ -513,6 +529,6 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
       message.files=[new AttachmentBuilder(scheduleExport(calendar,events,{now:now()}),{name:downloadEventId?'astral-event.ics':'astral-calendar.ics'})];
     }
     await i.editReply(message);
-  }catch(e){let recover=false;if(s){try{await authorize(i,s.scope==='admin',s.viaMenu);get(s.id,i);recover=true;}catch{}}if(recover){try{await ack(i);let m;try{m=scheduleScreen(s,store);}catch(renderError){if(!organizeViews.has(s.view))throw renderError;s.view='organize';delete s.bulk;delete s.bulkStage;delete s.restoreStage;delete s.historyClearStage;delete s.conflictReport;m=scheduleScreen(s,store);}m.embeds[0].setDescription(`確認してください：${safe(scheduleErrorMessage(e))}\n\n${m.embeds[0].toJSON().description??''}`);await i.editReply(m);}catch{await error(i,e);}}else await error(i,e);}finally{if(locked)s.busy=false;}}
+  }catch(e){let recover=false;if(s&&locked&&(verified||s.scope==='admin')){try{await verifySession(i,s);recover=true;}catch{}}if(recover){try{await ack(i);let m;try{m=scheduleScreen(s,store);}catch(renderError){if(!organizeViews.has(s.view))throw renderError;s.view='organize';delete s.bulk;delete s.bulkStage;delete s.restoreStage;delete s.historyClearStage;delete s.conflictReport;m=scheduleScreen(s,store);}m.embeds[0].setDescription(`確認してください：${safe(scheduleErrorMessage(e))}\n\n${m.embeds[0].toJSON().description??''}`);await i.editReply(m);}catch{await error(i,e);}}else await error(i,e);}finally{if(locked)s.busy=false;}}
   return {sessions,openAdmin:i=>open(i),openShared:(i,id,highlight)=>open(i,false,id,true,highlight),handle,refresh};
 }

@@ -1,3 +1,4 @@
+import {testScheduleSource} from './helpers/schedule-source.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inflateSync} from 'node:zlib';
@@ -17,7 +18,7 @@ function interaction(customId,user='owner',channelId=CHANNEL){
 async function fixture(){
   let visible=true;
   const store=new ScheduleStore(),id=await store.create('共有'),other=await store.create('別の予定表');
-  const controller=createScheduleController({store,guild:{id:'guild'},now:()=>Date.parse('2026-10-14T12:00:00Z'),access:async()=>{if(!visible)throw new Error('PRIVATE_PERMISSION');}});
+  const controller=createScheduleController({store,guild:{id:'guild'},sharedAccess:()=>testScheduleSource(store),now:()=>Date.parse('2026-10-14T12:00:00Z'),access:async()=>{if(!visible)throw new Error('PRIVATE_PERMISSION');}});
   await controller.openAdmin(interaction());const s=[...controller.sessions.sessions.values()][0];
   const click=(action,values)=>Object.assign(interaction(`schedule:${s.id}:${s.turn}:${action}`),values===undefined?{}:{values});
   const act=async(action,values)=>{const i=click(action,values);await controller.handle(i);return i;};
@@ -90,7 +91,7 @@ test('viewer sessions keep the same read-only route while context-only overflow 
   const f=await fixture();for(let n=0;n<5;n++)await f.add(`翌月${n}`,'2026/11/01');
   assert.equal(select(f.screen(),'actions').options.find(o=>o.value==='days').label,'日付から探す');assert.ok(!body(f.screen()).includes('省略のある日から探す'));
   for(let n=0;n<4;n++)await f.add(`当月${n}`);const post=await f.store.reserve(f.id,CHANNEL,'2026-10');await f.store.complete(post,POST);
-  Object.assign(f.s,{scope:'viewer',publicationId:post});await f.act('actions',['days']);assert.equal(f.s.dayPicker.onlyHidden,true);await f.act('days-date',['2026-10-14']);assert.equal(f.s.display,'list');
+  Object.assign(f.s,{scope:'viewer',publicationId:post,sourceMessageId:POST});await f.act('actions',['days']);assert.equal(f.s.dayPicker.onlyHidden,true);await f.act('days-date',['2026-10-14']);assert.equal(f.s.display,'list');
   assert.ok(!select(f.screen(),'actions').options.some(o=>o.value==='new-event'));assert.match(body(f.screen()),/当月0/);assert.ok(!body(f.screen()).includes('翌月'));
 });
 

@@ -17,9 +17,9 @@ const controls=m=>m.components.flatMap(r=>r.toJSON().components),body=m=>m.embed
 function interaction(customId,user='owner',channelId=CHANNEL){return {customId,user:{id:user},channelId,message:{id:POST,flags:{has:()=>true}},replies:[],async deferUpdate(){this.deferred=true;},async deferReply(){this.deferred=true;},async reply(m){this.replied=true;this.replies.push(m);},async editReply(m){this.replies.push(m);},async showModal(m){this.modal=m;}};}
 async function fixture({startTime='2026-10-14T12:00:00Z'}={}){
   let visible=true,admin=true,time=Date.parse(startTime);const store=new ScheduleStore(),id=await store.create('予定表'),other=await store.create('非共有の秘密'),edits=[];let publication;
-  const post={author:{id:BOT},get components(){return [{components:[{customId:`schedule:panel:${publication}`}]}];},async edit(message){edits.push(message);}};
+  const post={id:POST,author:{id:BOT},get components(){return [{components:[{customId:`schedule:panel:${publication}`}]}];},async edit(message){edits.push(message);}};
   const guild={id:GUILD,members:{me:{id:BOT},fetchMe:async()=>({id:BOT})},channels:{fetch:async()=>({type:ChannelType.GuildText,guildId:GUILD,permissionsFor:()=>({has:()=>true}),messages:{fetch:async()=>post},send:()=>assert.fail('unexpected public send')})}};
-  const controller=createScheduleController({store,guild,now:()=>time,access:async(i,power)=>{if(!visible||power&&!admin)throw new Error('PRIVATE_PERMISSION');}});
+  const controller=createScheduleController({store,guild,sharedAccess:async()=>({channel:await guild.channels.fetch(CHANNEL),bot:guild.members.me}),now:()=>time,access:async(i,power)=>{if(!visible||power&&!admin)throw new Error('PRIVATE_PERMISSION');}});
   await controller.openAdmin(interaction());const s=[...controller.sessions.sessions.values()][0];
   const click=(action,values,session=s)=>Object.assign(interaction(`schedule:${session.id}:${session.turn}:${action}`,session.userId),values===undefined?{}:{values});
   const act=async(action,values,session=s)=>{const i=click(action,values,session);await controller.handle(i);return i;};await act('calendar',[id]);

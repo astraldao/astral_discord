@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {inflateSync} from 'node:zlib';
-import {encodePng} from './sprite-image.js';
+import {encodeIndexedPng} from './sprite-image.js';
 import {scheduleColors,validScheduleColor} from './schedule-colors.js';
 const font=JSON.parse(readFileSync(new URL('../assets/calendar-font.json',import.meta.url),'utf8'));
 const atlas=inflateSync(Buffer.from(font.pixels,'base64'),{maxOutputLength:8*1024*1024});
@@ -15,11 +15,24 @@ const accents=bands.map(color=>color.map((value,index)=>Math.round(value*0.55+th
 const rawColors=[theme.paper,...accents,...adjacentBackgrounds,...adjacentBackgrounds.flatMap(a=>foregrounds.flatMap(b=>[1,2].map(n=>a.map((v,i)=>Math.round((v*(3-n)+b[i]*n)/3))))),...backgrounds.slice(1),...backgrounds.flatMap(a=>foregrounds.flatMap(b=>[1,2].map(n=>a.map((v,i)=>Math.round((v*(3-n)+b[i]*n)/3)))))];
 const colors=[...new Map(rawColors.map(color=>[color.join(','),color])).values()];
 const palette=Buffer.from(colors.flat()),lookup=Buffer.alloc(32768),exact=new Map(colors.map(([r,g,b],index)=>[(r<<16)|(g<<8)|b,index]));
-const paint=new Map([...backgrounds,...accents,...adjacentBackgrounds].map(color=>[color,Buffer.from([...color,255])]));
+const indexOf=([r,g,b])=>exact.get((r<<16)|(g<<8)|b)??lookup[((r>>3)<<10)|((g>>3)<<5)|(b>>3)];
 for(let i=0;i<colors.length;i++){const [r,g,b]=colors[i];lookup[((r>>3)<<10)|((g>>3)<<5)|(b>>3)]=i;}
-const fontSize=size=>size>=24?28:20;
-const glyph=(char,size)=>font.glyphs[`${fontSize(size)}:${char}`]??font.glyphs[`${fontSize(size)}:□`];
-const advance=(char,size)=>Math.round((glyph(char,size)?.advance??fontSize(size))*size/fontSize(size));
+const paint=new Map([...backgrounds,...accents,...adjacentBackgrounds].map(color=>[color,indexOf(color)]));
+// Glyph alpha in the bundled font is quantized to four levels. Precompute
+// each foreground/background combination once, keeping exact pale colors.
+const blend=new Map(foregrounds.map(ink=>{
+  const table=new Uint8Array(4*256);
+  for(let alpha=1;alpha<=3;alpha++)for(let i=0;i<colors.length;i++){
+    table[alpha*256+i]=indexOf(colors[i].map((value,k)=>Math.round((value*(3-alpha)+ink[k]*alpha)/3)));
+  }
+  return [ink,table];
+}));
+// Only the digits and month marker have large glyphs. Use the complete
+// 20px atlas for punctuation, units and fallback squares at any scale.
+const largeGlyphs=new Set(Array.from('0123456789年月',char=>font.glyphs[`28:${char}`]));
+const glyph=(char,size)=>(size>=24&&font.glyphs[`28:${char}`])||font.glyphs[`20:${char}`]||font.glyphs['20:□'];
+const scaleFor=(g,size)=>size/(size>=24&&largeGlyphs.has(g)?28:20);
+const advance=(char,size)=>{const g=glyph(char,size);return Math.round(g.advance*scaleFor(g,size));};
 const measure=(value,size)=>[...value].reduce((n,c)=>n+advance(c,size),0);
 // Explicit choices take priority; automatic colors stay stable for the same title.
 function calendarEventColor(event){if(validScheduleColor(event.color))return scheduleColors[event.color].index;let hash=0;for(const c of String(event.title))hash=(Math.imul(hash,31)+c.codePointAt(0))>>>0;return hash%bands.length;}
@@ -75,6 +88,55 @@ function cardTitle(value,maxWidth){
   return {size:20,lines};
 }
 const time=n=>n==null?'終日':`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
+function canvas(width,height,left){
+  const pixels=Buffer.alloc(width*height);
+  function rect(x,y,w,h,color){
+    const start=Math.max(0,x),end=Math.min(width,x+w);
+    if(start>=end)return;
+    const index=paint.get(color);
+    for(let row=Math.max(0,y);row<Math.min(height,y+h);row++){
+      const offset=row*width;
+      pixels.fill(index,offset+start,offset+end);
+    }
+  }
+  function circle(x,y,r,color){for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)if(i*i+j*j<=r*r)rect(x+i,y+j,1,1,color);}
+  function text(value,x,y,size,color,maxWidth=width-x){
+    x=Math.round(x);y=Math.round(y);const table=blend.get(color),origin=x,right=Math.min(width-left,x+maxWidth);
+    const valueText=String(value).replace(/[\r\n\t]/g,' '),chars=[...valueText];let result=valueText,used=0;
+    if(measure(valueText,size)>maxWidth){result='';for(const char of chars){const step=advance(char,size);if(used+step+measure('…',size)>maxWidth)break;result+=char;used+=step;}result+='…';}
+    for(const char of result){const g=glyph(char,size),scale=scaleFor(g,size);for(let j=0;j<Math.ceil(g.h*scale);j++)for(let i=0;i<Math.ceil(g.w*scale);i++){const alpha=atlas[g.offset+Math.min(g.h-1,Math.floor(j/scale))*g.w+Math.min(g.w-1,Math.floor(i/scale))];if(!alpha)continue;const px=x+Math.round(g.x*scale)+i,py=y+Math.round(g.y*scale)+j;if(px<origin||py<0||px>=right||py>=height)continue;const at=py*width+px;pixels[at]=table[alpha*256+pixels[at]];}x+=advance(char,size);}
+  }
+  function roundedRect(x,y,w,h,r,color,{before=false,after=false}={}){
+    for(let dy=0;dy<h;dy++){
+      const edge=dy<r?r-dy-0.5:dy>=h-r?dy-(h-r)+0.5:0,inset=edge?Math.ceil(r-Math.sqrt(Math.max(0,r*r-edge*edge))):0;
+      rect(x+(before?0:inset),y+dy,w-(before?0:inset)-(after?0:inset),1,color);
+    }
+  }
+  return {rect,circle,text,roundedRect,png:()=>encodeIndexedPng(pixels,width,height,palette)};
+}
+
+// A rolling week, starting today (JST). Numeric counts remain visible even
+// without the bar or weekend colors. No event or publication name in the PNG.
+export function agendaWeekImage(days){
+  if(days.length!==7||days.some(d=>!Number.isInteger(d.count)||d.count<0||d.count>1000))throw new Error('1週間の件数を確認してください。');
+  const width=840,height=156,cell=110,gap=8,left=11;
+  const {roundedRect,text,png}=canvas(width,height,left);
+  const peak=Math.max(1,...days.map(d=>d.count));
+  const center=(value,cx,y,size,color)=>text(value,cx-measure(value,size)/2,y,size,color,cell-4);
+  for(const [i,d] of days.entries()){
+    const x=left+(cell+gap)*i,cx=x+cell/2,today=i===0;
+    const tint=today?theme.white:d.weekday==='土'?theme.saturday:d.weekday==='日'?theme.sunday:theme.muted;
+    roundedRect(x,10,cell,height-20,14,today?theme.saturday:d.count?theme.selected:adjacentPaper);
+    center(today?'今日':d.weekday,cx,14,20,tint);
+    center(d.label,cx,36,28,today?theme.white:theme.ink);
+    center(`${d.count}件`,cx,72,32,today?theme.white:d.count?theme.ink:theme.muted);
+    roundedRect(x+13,122,cell-26,7,3,today?accents[0]:theme.line);
+    if(d.count)roundedRect(x+13,122,Math.max(7,Math.round((cell-26)*d.count/peak)),7,3,today?theme.white:theme.saturday);
+  }
+  const alt='今日から7日間の件数。複数日にわたる予定は各日に含みます。'+days.map(d=>`${d.label}（${d.weekday}）${d.count}件`).join('、');
+  return {buffer:png(),width,height,alt};
+}
+
 export function calendarImage(month,events,{today,selectedDate,title=''}={}){
   const layout=calendarLayout(month,events,today,selectedDate),allSpans=[...layout.spans,...layout.contextSpans],currentEvents=new Set(layout.cells.flatMap(c=>c.items)),width=840,cell=112,left=28,top=176;
   const cardTitles=new Map(allSpans.map(span=>[span,cardTitle(span.event.title,(span.endCol-span.col+1)*cell-16)]));
@@ -94,29 +156,8 @@ export function calendarImage(month,events,{today,selectedDate,title=''}={}){
   const titleKey=shortened.slice(0,3).map(event=>({event,lines:titleLines(event.title,668)}));
   const keyMore=shortened.length>titleKey.length||titleKey.some(item=>item.lines.length>2);
   const keyHeight=titleKey.length?34+titleKey.reduce((n,item)=>n+Math.max(44,Math.min(item.lines.length,2)*24+8),0)+(keyMore?26:0):0;
-  const footer=42,height=bottom+keyHeight+footer,pixels=Buffer.alloc(width*height*4,255);
-  function rect(x,y,w,h,color){
-    const start=Math.max(0,x),end=Math.min(width,x+w);
-    if(start>=end)return;
-    const rgba=paint.get(color);
-    for(let row=Math.max(0,y);row<Math.min(height,y+h);row++){
-      const offset=row*width;
-      pixels.fill(rgba,(offset+start)*4,(offset+end)*4);
-    }
-  }
-  function circle(x,y,r,color){for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)if(i*i+j*j<=r*r)rect(x+i,y+j,1,1,color);}
-  function text(value,x,y,size,color,maxWidth=width-x){
-    x=Math.round(x);y=Math.round(y);const origin=x,right=Math.min(width-left,x+maxWidth),scale=size/fontSize(size);
-    const valueText=String(value).replace(/[\r\n\t]/g,' '),chars=[...valueText];let result=valueText,used=0;
-    if(measure(valueText,size)>maxWidth){result='';for(const char of chars){const step=advance(char,size);if(used+step+measure('…',size)>maxWidth)break;result+=char;used+=step;}result+='…';}
-    for(const char of result){const g=glyph(char,size);if(!g){x+=size;continue;}for(let j=0;j<Math.ceil(g.h*scale);j++)for(let i=0;i<Math.ceil(g.w*scale);i++){const alpha=atlas[g.offset+Math.min(g.h-1,Math.floor(j/scale))*g.w+Math.min(g.w-1,Math.floor(i/scale))];if(!alpha)continue;const px=x+Math.round(g.x*scale)+i,py=y+Math.round(g.y*scale)+j;if(px<origin||py<0||px>=right||py>=height)continue;const at=(py*width+px)*4;for(let c=0;c<3;c++)pixels[at+c]=Math.round((pixels[at+c]*(3-alpha)+color[c]*alpha)/3);}x+=advance(char,size);}
-  }
-  function roundedRect(x,y,w,h,r,color,{before=false,after=false}={}){
-    for(let dy=0;dy<h;dy++){
-      const edge=dy<r?r-dy-0.5:dy>=h-r?dy-(h-r)+0.5:0,inset=edge?Math.ceil(r-Math.sqrt(Math.max(0,r*r-edge*edge))):0;
-      rect(x+(before?0:inset),y+dy,w-(before?0:inset)-(after?0:inset),1,color);
-    }
-  }
+  const footer=42,height=bottom+keyHeight+footer;
+  const {rect,circle,text,roundedRect,png}=canvas(width,height,left);
   function eventTitle({size,lines},x,y,maxWidth,style,color=theme.ink){
     if(!style.wrapped||lines.length===1){text(lines.join(''),x,y+(size===16?3:0),size,color,maxWidth);return;}
     text(lines[0],x,y,20,color,maxWidth);text(lines.slice(1).join(''),x,y+22,20,color,maxWidth);
@@ -165,12 +206,15 @@ export function calendarImage(month,events,{today,selectedDate,title=''}={}){
     if(keyMore)text(`全${shortened.length}件の予定名は各月の一覧から`,left,y,16,theme.muted);
   }
   text('薄字は前後の月・詳細は各月の一覧から',left,height-29,16,theme.muted);
-  return {buffer:encodePng(pixels,width,height,{palette,lookup,exact}),width,height,layout,geometry:{top,left,cellWidth:cell,weeks,gridBottom:bottom,rich,timed,wrapped,titleKeyCount:titleKey.length,shortenedCount:shortened.length,keyHeight}};
+  return {buffer:png(),width,height,layout,geometry:{top,left,cellWidth:cell,weeks,gridBottom:bottom,rich,timed,wrapped,titleKeyCount:titleKey.length,shortenedCount:shortened.length,keyHeight}};
 }
 export function calendarAlt(layout){
   const limit=1024;
   let alt=`${layout.month}の月間カレンダー。日曜始まり。当月${layout.count}件。前後の月は薄字。`;
-  const append=value=>{alt+=value.slice(0,limit-alt.length);return alt.length===limit;};
+  const append=value=>{
+    if(value.length<=limit-alt.length){alt+=value;return alt.length===limit;}
+    alt=(alt+value).slice(0,limit-1).replace(/[\uD800-\uDBFF]$/u,'')+'…';return true;
+  };
   const sections=[[layout.cells,'',cell=>`${cell.day}日`],[layout.contextCells,'。前後の月の予定：',cell=>cell.date]];
   for(const [cells,prefix,label] of sections){
     let separator=prefix;

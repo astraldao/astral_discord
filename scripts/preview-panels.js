@@ -13,7 +13,9 @@ function controls(message){
 function card(message){
   const e=message.embeds[0].toJSON(),color=Number(e.color).toString(16).padStart(6,'0');
   const fields=(e.fields??[]).map(f=>`<div class="field${f.inline?' pair':''}"><strong>${md(f.name)}</strong><div>${md(f.value)}</div></div>`).join('');
-  return `<article style="border-left-color:#${color}"><h3>${md(e.title)}</h3><div>${md(e.description)}</div><div class="fields">${fields}</div><footer>${escape(e.footer?.text.split(' · ')[0]??'')}</footer></article>${controls(message)}`;
+  const file=message.files?.find(f=>Buffer.isBuffer(f.attachment)&&e.image?.url===`attachment://${f.name}`&&f.name.endsWith('.png'));
+  const picture=file?`<img style="display:block;width:100%;margin-top:12px;border-radius:6px" alt="${escape(file.description??'')}" src="data:image/png;base64,${file.attachment.toString('base64')}">`:'';
+  return `<article style="border-left-color:#${color}"><h3>${md(e.title)}</h3><div>${md(e.description)}</div><div class="fields">${fields}</div>${picture}<footer>${escape(e.footer?.text.split(' · ')[0]??'')}</footer></article>${controls(message)}`;
 }
 export function previewPanels(title,scenes){
   const blocks=scenes.map(([name,note,message],n)=>`<section id="scene-${n+1}"><div class="caption"><h2>${n+1}　${escape(name)}</h2><p>${escape(note)}</p></div><div class="surfaces"><div class="surface phone">${card(message)}</div><div class="surface pc">${card(message)}</div></div></section>`).join('');

@@ -1,3 +1,4 @@
+import {testScheduleSource} from './helpers/schedule-source.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mainMenuScreen} from '../src/main-menu.js';
@@ -60,7 +61,7 @@ test('calendar picker opens a modal without acknowledgement or writes, and refus
 
 test('calendar viewer picker cannot invoke admin forms even with forged action values',async()=>{
   const channel='234567890123456789',store=new ScheduleStore(),id=await store.create('共有の予定表'),p=await store.reserve(id,channel,'2026-10');await store.complete(p,'345678901234567890');
-  const c=createScheduleController({store,guild:{},access:async(_i,admin)=>{if(admin)throw new Error('denied');}});await c.handle(interaction(`schedule:panel:${p}`,undefined,{channelId:channel,message:{id:'345678901234567890',flags:{has:()=>true}}}));const s=[...c.sessions.sessions.values()][0],before=structuredClone(store.data);
+  const c=createScheduleController({store,guild:{},sharedAccess:()=>testScheduleSource(store),access:async(_i,admin)=>{if(admin)throw new Error('denied');}});await c.handle(interaction(`schedule:panel:${p}`,undefined,{channelId:channel,message:{id:'345678901234567890',flags:{has:()=>true}}}));const s=[...c.sessions.sessions.values()][0],before=structuredClone(store.data);
   for(const value of ['new-event','import','publish','confirm-delete','home']){const i=interaction(`schedule:${s.id}:${s.turn}:actions`,[value],{channelId:channel});await c.handle(i);assert.equal(i.modal,undefined);assert.deepEqual(store.data,before);}
 });
 

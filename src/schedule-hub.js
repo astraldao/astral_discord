@@ -37,6 +37,7 @@ export function createScheduleHub({primary,path='data/schedules.json',registered
   const scope=c=>({...c,publications:c.publications.filter(p=>belongs(p,guild))});
   const result={readOnly:guild!==primary,get tail(){return core.tail;},metadata(id){assertGuild(guild);return core.metadata(id).map(scope);},calendar(id){assertGuild(guild);return scope(core.calendar(id));},publication(id){assertGuild(guild);const p=core.publication(id);if(!belongs(p,guild))throw new ScheduleError('このサーバーの共有投稿ではありません。');return p;},reserve(id,channel,month,fn){return core.reserve(id,channel,month,check(async()=>{if(result.metadata(id)[0].publications.length>=5)throw new ScheduleError('このサーバーの共有投稿は予定表ごとに5件までです。');await fn?.();}),guild);}};
   result.highlights=(id,now)=>{assertGuild(guild);return core.highlights(id,now);};
+  result.agendaWindow=(id,from,until)=>{assertGuild(guild);return core.agendaWindow(id,from,until);};
   result.createSharedMonthCache=()=>{
    assertGuild(guild);const read=core.createSharedMonthCache();
    return (id,month,build)=>{assertGuild(guild);return read(id,month,build);};

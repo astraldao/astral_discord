@@ -55,7 +55,7 @@ test('foreign sessions, channels, expired controls and stale generations cannot 
 test('source post disappearance after listing prevents opening and history loss prevents later exports',async()=>{
   const f=await fixture(),a=await f.calendar();const {s}=await f.open();f.messages.delete(a.messageId);
   const select=f.click(s,'select',{values:[a.publicationId]});await f.directory.handle(select);assert.ok(!last(select).files);assert.equal(f.schedule.sessions.sessions.size,0);assert.ok(!JSON.stringify(select.replies).includes('PRIVATE_NATIVE_ERROR'));
-  f.messages.set(a.messageId,{author:{id:BOT},components:[{components:[{customId:`schedule:panel:${a.publicationId}`}]}]});
+  f.messages.set(a.messageId,{id:a.messageId,author:{id:BOT},components:[{components:[{customId:`schedule:panel:${a.publicationId}`}]}]});
   const next=await f.open();await f.directory.handle(f.click(next.s,'select',{values:[a.publicationId]}));const viewer=[...f.schedule.sessions.sessions.values()][0];
   await f.schedule.handle(interaction(`schedule:${viewer.id}:${viewer.turn}:tools`));f.history(false);
   const download=interaction(`schedule:${viewer.id}:${viewer.turn}:export`);await f.schedule.handle(download);assert.ok(!download.replies.some(m=>m.files));assert.ok(!JSON.stringify(download.replies).includes('予定の詳細'));
@@ -154,4 +154,78 @@ test('paging the calendar directory cannot publish newly added titles from a mis
     const click=f.click(s,action);await f.directory.handle(click);
     assert.doesNotMatch(JSON.stringify(last(click)),/非公開の予定/);
   }
+});
+
+test('combined agenda uses only fresh verified channel posts, opens the selected event and returns to the same page',async()=>{
+  const f=await fixture(),a=await f.calendar('卓一覧'),b=await f.calendar('募集');
+  await f.calendar('二つ目の投稿',CHANNEL,'ready',a.id);
+  await f.calendar('別チャンネル',OTHER);await f.calendar('送信未確認',CHANNEL,'pending');
+  for(let n=0;n<6;n++)await f.store.putEvent(n%2?a.id:b.id,null,{...item,date:'2026/10/15',title:'明日の部'+n,time:'19:00-20:00',description:'明日の部の控え'});
+  const {s,i}=await f.open();
+  assert.ok(controls(last(i)).some(c=>c.custom_id?.endsWith(':combined')));
+  const invoke=async(action,values)=>{const click=f.click(s,action,{values});await f.directory.handle(click);return last(click);};
+  const week=await invoke('combined');
+  assert.match(JSON.stringify(week),/今日から7日間/);assert.match(JSON.stringify(week),/8件/);
+  assert.doesNotMatch(JSON.stringify([week,s]),/別チャンネル|送信未確認|二つ目の投稿|明日の部の控え/);
+  const tomorrow=await invoke('period',['tomorrow']);assert.match(JSON.stringify(tomorrow),/明日の予定/);
+  const page=await invoke('later');assert.equal(s.agendaPage,1);
+  const options=controls(page).find(c=>c.custom_id?.endsWith(':agenda')).options;
+  assert.equal(options.length,1);assert.equal(options[0].label,'明日の部5');
+  const detail=await invoke('agenda',['0']);assert.match(JSON.stringify(detail),/明日の部の控え/);
+  assert.deepEqual(f.opened,[a.publicationId]);
+  const back=controls(detail).find(c=>c.custom_id?.endsWith(':reload'));
+  assert.ok(back);const again=interaction(back.custom_id);await f.directory.handle(again);
+  assert.match(JSON.stringify(last(again)),/明日の部5/);assert.equal(s.agendaPage,1);
+  f.messages.delete(b.messageId);const refreshed=await invoke('reload');
+  assert.equal(s.agendaPage,0);assert.doesNotMatch(JSON.stringify(refreshed),/明日の部0|募集/);
+  const calendarList=await invoke('directory');assert.match(JSON.stringify(calendarList),/共有予定表を選ぶ/);
+  assert.equal(s.period,undefined);
+});
+
+test('an unavailable source, expired view, wrong channel or missing history never reveals new agenda entries or exports',async()=>{
+  for(const change of ['missing','history','channel','revision','stale','type','form']){
+    const f=await fixture(),a=await f.calendar('卓一覧'),{s}=await f.open();
+    await f.directory.handle(f.click(s,'combined'));
+    const {id}=s.agenda[0];const select=f.click(s,'agenda',{values:['0']});
+    if(change==='missing')f.messages.delete(a.messageId);
+    if(change==='history')f.history(false);
+    if(change==='channel')select.channelId=OTHER;
+    if(change==='revision')await f.store.putEvent(a.id,id,{...item,title:'変更後の名前'},0);
+    if(change==='stale')await f.directory.handle(f.click(s,'reload'));
+    if(change==='type')select.values=['00'];
+    if(change==='form')select.values=['0','1'];
+    await f.directory.handle(select);
+    assert.equal(f.schedule.sessions.sessions.size,0,change);
+    assert.doesNotMatch(JSON.stringify(last(select)),/予定の詳細|PRIVATE|変更後の名前/);
+  }
+});
+
+test('after a channel post is removed even an already-open event no longer provides details or files',async()=>{
+  const f=await fixture(),a=await f.calendar('卓一覧'),{s}=await f.open();
+  await f.directory.handle(f.click(s,'combined'));
+  await f.directory.handle(f.click(s,'agenda',{values:['0']}));
+  const viewer=[...f.schedule.sessions.sessions.values()][0];
+  f.messages.delete(a.messageId);
+  for(const action of ['export-event','list','event-next','search']){
+    const click=interaction('schedule:'+viewer.id+':'+viewer.turn+':'+action);
+    await f.schedule.handle(click);
+    assert.ok(!last(click).files);assert.ok(!click.modal);
+    assert.doesNotMatch(JSON.stringify(last(click)),/公開セッション|予定の詳細|PRIVATE/);
+  }
+});
+
+test('only listed date choices can filter the weekly agenda and text remains usable without attachment permission',async()=>{
+  const f=await fixture(),a=await f.calendar(),{s}=await f.open();
+  const open=f.click(s,'combined',{appPermissions:{has:permission=>permission!==P.AttachFiles}});
+  await f.directory.handle(open);assert.ok(!last(open).files);
+  const picker=controls(last(open)).find(c=>c.custom_id.endsWith(':period'));
+  assert.ok(picker.options.some(o=>o.value==='2026-10-17'&&o.label.includes('1件')));
+  const invalid=f.click(s,'period',{values:['2026-10-18']});await f.directory.handle(invalid);
+  assert.doesNotMatch(JSON.stringify(last(invalid)),/公開セッション/);
+  const filter=f.click(s,'period',{values:['2026-10-17']});await f.directory.handle(filter);
+  assert.match(JSON.stringify(last(filter)),/公開セッション/);
+  f.messages.get(a.messageId).id=OTHER;
+  const gone=f.click(s,'reload');await f.directory.handle(gone);
+  assert.doesNotMatch(JSON.stringify(last(gone)),/公開セッション/);
+  assert.match(JSON.stringify(last(gone)),/再確認/);
 });

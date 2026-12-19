@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile,rename,unlink,stat} from 'node:fs/promises';
 import {dirname} from 'node:path';
 import {scheduleColor,validScheduleColor} from './schedule-colors.js';
-import {scheduleHighlights} from './schedule-agenda.js';
+import {scheduleHighlights,scheduleWindow} from './schedule-agenda.js';
 const LIMIT=2*1024*1024;
 const id=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x);
 const snowflake=x=>typeof x==='string'&&/^\d{17,20}$/.test(x);
@@ -62,6 +62,7 @@ export class ScheduleStore {
   metadata(id){const calendars=id===undefined?this.data.calendars:[this.#findCalendar(id)];return calendars.map(c=>({id:c.id,title:c.title,revision:c.revision,count:c.events.length,publications:structuredClone(c.publications)}));}
   calendar(id){return structuredClone(this.#findCalendar(id));}
   highlights(id,now){return scheduleHighlights(this.#findCalendar(id).events,now);}
+  agendaWindow(id,from,until){return scheduleWindow(this.#findCalendar(id).events,from,until);}
   createSharedMonthCache(){
     // A commit or reload replaces the calendar object, including bulk writes that keep its revision.
     const calendars=new WeakMap();

@@ -1,3 +1,4 @@
+import {testScheduleSource} from './helpers/schedule-source.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ScheduleStore} from '../src/schedule-store.js';
@@ -11,7 +12,7 @@ const body=message=>message.embeds.map(embed=>embed.toJSON().description).join('
 function interaction(customId,user='owner',channelId=CHANNEL){return {customId,user:{id:user},channelId,message:{id:POST,flags:{has:()=>true}},replies:[],async deferReply(){this.deferred=true;},async deferUpdate(){this.deferred=true;},async reply(m){this.replied=true;this.replies.push(m);},async editReply(m){this.replies.push(m);},async showModal(m){this.modal=m;}};}
 async function fixture(date='2026-10-14T12:00:00Z',options={}){
   let time=Date.parse(date),visible=true,admin=true;
-  const store=new ScheduleStore(),id=await store.create('予定表'),other=await store.create('別の予定表'),controller=createScheduleController({store,guild:{id:'guild'},now:()=>time,access:async(i,power)=>{if(!visible||power&&!admin)throw new Error('PRIVATE_PERMISSION');},...options});
+  const store=new ScheduleStore(),id=await store.create('予定表'),other=await store.create('別の予定表'),controller=createScheduleController({store,guild:{id:'guild'},sharedAccess:()=>testScheduleSource(store),now:()=>time,access:async(i,power)=>{if(!visible||power&&!admin)throw new Error('PRIVATE_PERMISSION');},...options});
   await controller.openAdmin(interaction());const s=[...controller.sessions.sessions.values()][0];
   const click=(action,values,session=s)=>Object.assign(interaction(`schedule:${session.id}:${session.turn}:${action}`,session.userId),values===undefined?{}:{values});
   await controller.handle(click('calendar',[id]));
