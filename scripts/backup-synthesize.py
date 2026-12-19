@@ -21,10 +21,10 @@ def query_for(synth, text):
     query.output_stereo=True
     return query
 
-def warmup(synth, on_progress=lambda _: None):
+def warmup(synth, on_progress=lambda _: None, *, threads=None):
     on_progress('warmup-query')
     query=query_for(synth,'テストなのだ')
-    renderer, chunks = prepare_renderer(synth, query, on_prepare=on_progress)
+    renderer, chunks = prepare_renderer(synth, query, on_prepare=on_progress, threads=threads)
     for index,(_,wav) in enumerate(chunks):
         frame({'type':'warmup','part':index},wav)
     return renderer,len(chunks)
@@ -39,7 +39,7 @@ def main():
     threads=int(os.environ.get('VOICEVOX_BACKUP_THREADS','2'))
     if not 1<=threads<=4: raise ValueError('Invalid thread count')
     synth=create_synthesizer(threads,on_progress=startup)
-    renderer,parts=warmup(synth,startup)
+    renderer,parts=warmup(synth,startup,threads=threads)
     frame({'type':'ready','protocol':3,'engine':renderer.mode,'threads':threads,'warmupParts':parts,'warmupCpuMs':round(time.process_time()*1000)})
     while True:
         line=sys.stdin.buffer.readline(4097)
@@ -52,6 +52,8 @@ def main():
         if not isinstance(text,str) or not 1<=len(text)<=53: raise ValueError('Invalid length')
         lead_ms=request.get('leadMs',0)
         if type(lead_ms) is not int or not 0<=lead_ms<=2000: raise ValueError('Invalid prefetch lead')
+        buffered=request.get('buffered',False)
+        if type(buffered) is not bool: raise ValueError('Invalid playback mode')
         began=time.monotonic()
         cpu_began=time.process_time()
         def cpu_ms():
@@ -65,7 +67,7 @@ def main():
                 def progress(data):
                     frame({'id':token,'type':'progress','stage':'synthesis','part':index,**data})
                 remaining=max(0,lead_ms-(time.monotonic()-began)*1000)
-                for _,wav in renderer.chunks(query,progress,lead_ms=remaining):
+                for _,wav in renderer.chunks(query,progress,lead_ms=remaining,buffered=buffered):
                     if len(wav)>4*1024*1024: raise ValueError('Audio too large')
                     frame({'id':token,'part':index,'synthesisCpuMs':cpu_ms()},wav)
                     index+=1

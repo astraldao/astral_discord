@@ -10,7 +10,7 @@ const controls=message=>message.components.flatMap(row=>row.toJSON().components)
 const interaction=(action,extra={})=>({user:{id:'owner'},channelId:'text',options:{getSubcommand:()=>action},message:{flags:{has:()=>true}},async deferReply(){this.deferred=true;},async deferUpdate(){this.deferred=true;},async reply(value){this.result=value;this.replied=true;},async editReply(value){this.result=value;},...extra});
 async function fixture({onPlay,onStream,canControl,...options}={}){
   const spoken=[],played=[],diagnostics=[];let now=0,closed=0,reader;
-  reader=createBackupReader({guild:{id:'guild'},enabled:true,now:()=>now,resolveTargets:async()=>({text:{send:async()=>({async edit(){}})},voice:{id:'voice'}}),authorize:async()=>{},canControl:canControl??(async i=>{if(!['owner','admin'].includes(i.user.id))throw new Error('owner');}),onDiagnostic:value=>diagnostics.push(value),worker:()=>({ready:Promise.resolve(),async stream(text,signal,chunk){spoken.push(text);if(onStream)await onStream(text,signal,chunk);else chunk(wave());},close(){closed++;}}),speaker:async()=>({healthy:()=>true,close(){},async play(_source,options){played.push(reader.state.currentJob.text);options.onStart();await onPlay?.(reader.state.currentJob.text);}}),...options});
+  reader=createBackupReader({guild:{id:'guild'},enabled:true,now:()=>now,resolveTargets:async()=>({text:{send:async()=>({async edit(){}})},voice:{id:'voice'}}),authorize:async()=>{},canControl:canControl??(async i=>{if(!['owner','admin'].includes(i.user.id))throw new Error('owner');}),onDiagnostic:value=>diagnostics.push(value),worker:()=>({ready:Promise.resolve(),async stream(text,signal,chunk,options){spoken.push(text);if(onStream)await onStream(text,signal,chunk,options);else chunk(wave());},close(){closed++;}}),speaker:async()=>({healthy:()=>true,close(){},async play(_source,options){played.push(reader.state.currentJob.text);options.onStart();await onPlay?.(reader.state.currentJob.text);}}),...options});
   await reader.handle(interaction('start'));assert.equal(reader.state?.ready,true);
   const id=action=>controls(backupReaderScreen(reader.state,true)).find(c=>c.custom_id?.split(':')[1]===action)?.custom_id??(action==='status'?'read:status':`read:${action}:${reader.state.id}:${reader.state.controlRevision}`);
   const handle=async(customId,extra={})=>{const i=interaction('unused',{customId,...extra});await reader.handle(i);return i;};
@@ -189,4 +189,63 @@ test('reader controls redact platform errors and ignore incomplete posts',async(
   await f.reader.idle();assert.equal(f.spoken.length,0);
   const click=await f.act('status');assert.doesNotMatch(JSON.stringify(click.result),/PRIVATE_SDK_ERROR/);
   assert.match(JSON.stringify(click.result),/状態を更新/);await f.reader.close();
+});
+
+test('smooth playback is opt-in, starts only after the entire message and snapshots options for queued items',async()=>{
+  const start=deferred(),release=deferred(),options=[];
+  const f=await fixture({onStream:async(text,_signal,chunk,config)=>{
+    options.push(config);chunk(wave());
+    if(text==='一'){start.resolve();await release.promise;chunk(wave());}
+  }});
+  const pick=(value,extra={})=>f.act('actions',{values:[value],...extra});
+  const s=f.reader.state,old=f.id('actions');
+  assert.equal(s.buffered,false);
+  await pick('smooth',{user:{id:'other'}});assert.equal(s.buffered,false);
+  await pick('smooth');assert.equal(s.buffered,true);
+  assert.ok(controls(backupReaderScreen(s,true)).find(c=>c.custom_id.startsWith('read:actions:')).options.some(item=>item.value==='fast'));
+  await f.handle(old,{values:['fast']});assert.equal(s.buffered,true);
+  f.message('一');await start.promise;await tick();
+  assert.equal(f.played.length,0);assert.match(JSON.stringify(backupReaderScreen(s,true)),/全文の音声を準備/);
+  f.message('二');await pick('fast');f.message('三');
+  assert.equal(s.buffered,false);
+  f.setTime(800);release.resolve();await f.reader.idle();
+  assert.deepEqual(f.played,['一','二','三']);
+  assert.deepEqual(options.slice(0,2),[{buffered:true},{buffered:true}]);
+  assert.equal(options[2].buffered,undefined);
+  assert.equal(s.metrics.started,3);assert.equal(s.metrics.freeStarts,undefined);
+  await f.reader.close();
+});
+test('smooth waiting rechecks audience permissions after synthesis and never plays stale audio',async()=>{
+  const start=deferred(),release=deferred();let valid=true;
+  const f=await fixture({authorize:async()=>{if(!valid)throw new Error('PRIVATE_ACCESS');},
+    onStream:async(text,signal,chunk)=>{chunk(wave());start.resolve();await release.promise;}});
+  await f.act('actions',{values:['smooth']});f.message('PRIVATE_TEXT');
+  await start.promise;valid=false;release.resolve();await f.reader.idle();
+  assert.equal(f.reader.active,false);assert.equal(f.played.length,0);
+  assert.doesNotMatch(JSON.stringify(f.diagnostics),/PRIVATE/);
+  assert.equal(f.reader.lastFailure.code,'ACCESS');
+});
+test('smooth waiting cancels a stalled synthesizer immediately and stops on malformed output without playing a partial clip',async()=>{
+  for(const fail of [false,true]){
+    const start=deferred(),gate=deferred();
+    const f=await fixture({onStream:async(text,signal,chunk)=>{chunk(wave());start.resolve();await gate.promise;if(fail)throw new Error('PRIVATE_FAULT');}});
+    await f.act('actions',{values:['smooth']});f.message('試験');await start.promise;
+    if(fail)gate.resolve();else await f.reader.close();
+    await f.reader.idle();gate.resolve();
+    assert.equal(f.reader.active,false);assert.equal(f.played.length,0);
+    if(fail)assert.equal(f.reader.lastFailure.code,'SYNTHESIS');
+  }
+});
+
+test('details and confirmation use focused controls and leaving the confirmation invalidates the destructive button',async()=>{
+  const f=await fixture();await f.act('pause');f.message('非公開メッセージ');
+  const before=await f.act('clear'),buttons=controls(before.result),id=buttons.find(c=>c.custom_id.startsWith('read:confirm-clear:')).custom_id;
+  assert.equal(buttons[0].custom_id,id);
+  const detail=await f.act('actions',{values:['details']});
+  assert.equal(f.reader.state.clearIntent,undefined);assert.equal(detail.result.components.length,2);
+  assert.match(JSON.stringify(detail.result),/処理状況/);
+  assert.doesNotMatch(JSON.stringify(detail.result),/非公開メッセージ/);
+  await f.handle(id);
+  assert.equal(f.reader.state.queue.length,1);
+  await f.reader.close();
 });

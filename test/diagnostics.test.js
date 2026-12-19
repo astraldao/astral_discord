@@ -57,6 +57,14 @@ test('diagnostics uses freshly fetched channels and shows only numeric playback 
   const d=await diagnose();assert.match(d.channels[0].status,/見つかりません/);
   const p=diagnosticsScreen({id:'s',page:0,diagnostics:d,diagnosticTab:'audio'}),out=JSON.stringify([d,p]);
   assert.match(out,/300ms以内.*3\/4件/);assert.match(out,/1700ms.*順番待ち 1510ms.*処理 190ms/);assert.doesNotMatch(out,/PRIVATE/);
+  Object.assign(metrics,{freeStarts:[101,205,300],lastGapMs:240});
+  const timed=await diagnose(),timedView=diagnosticsScreen({id:'s',page:0,diagnostics:timed,diagnosticTab:'audio'});
+  assert.match(JSON.stringify(timedView),/待ちなし.*3\/3件.*205ms/);
+  assert.match(JSON.stringify(timedView),/音声待ち.*240ms/);
+  assert.doesNotMatch(JSON.stringify(timed),/PRIVATE|freeStarts|101,205,300/);
+  Object.assign(metrics,{freeStarts:[101,'PRIVATE_TIMING'],lastGapMs:'PRIVATE_GAP'});
+  const invalid=(await diagnose()).backup.stats;
+  assert.equal(invalid.free,undefined);assert.equal(invalid.gap,undefined);
   metrics.lastParts.queuedMs='PRIVATE_VALUE';assert.equal((await diagnose()).backup.stats.lastMs,undefined);
   metrics.overBudget=50;assert.equal((await diagnose()).backup.stats,undefined);
   metrics.overBudget=0;backup.active=false;assert.equal((await diagnose()).backup.stats,undefined);

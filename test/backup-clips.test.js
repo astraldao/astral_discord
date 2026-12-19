@@ -48,3 +48,38 @@ test('bound entries and bytes and never store discarded, silent, oversized or in
   }
   const late=clips.prepare('late');late.append(Buffer.alloc(128));late.playing();abort.abort();late.complete();assert.equal(clips.bytes,0);
 });
+
+function samples(frames){
+  const wav=Buffer.alloc(44+frames*8);
+  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);
+  wav.writeUInt16LE(1,20);wav.writeUInt16LE(2,22);wav.writeUInt32LE(48000,24);wav.writeUInt32LE(192000,28);
+  wav.writeUInt16LE(4,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
+  for(let n=0;n<frames;n++)for(let offset=0;offset<8;offset+=2)wav.writeUInt16LE(n&65535,44+n*8+offset);
+  return wav;
+}
+test('exact duplicated Core samples fit longer clips in the original budget and round-trip all 65536 sample values',()=>{
+  const {clips,abort}=fixture(),original=samples(65536);
+  const item=clips.prepare('original');item.append(original);item.append(original);item.complete();item.playing();
+  assert.equal(clips.bytes,2*(44+65536*2));
+  const replay=clips.prepare('original').replay;
+  assert.equal(replay.length,2);assert.ok(replay.every(w=>w.equals(original)));
+  replay[0][100]^=1;assert.ok(clips.prepare('original').replay[0].equals(original));
+  abort.abort();assert.equal(clips.bytes,0);
+});
+test('a single different sample, a nonstandard WAV, or an unaligned buffer cannot silently alter audio',()=>{
+  for(const index of [0,16,22,36,44,46,48,50,1091,-1]){
+    const {clips,abort}=fixture(),original=Buffer.alloc(1093).subarray(1);
+    samples(131).copy(original);if(index>=0)original[index]^=1;
+    const item=clips.prepare('speech');item.append(original);item.playing();item.complete();
+    assert.equal(clips.bytes,index<0?44+131*2:original.length);
+    assert.ok(clips.prepare('speech').replay[0].equals(original));abort.abort();
+  }
+});
+test('even ideal duplicated samples stay inside the per-clip limit and never appear before authorized playback',()=>{
+  const {clips,abort}=fixture(),item=clips.prepare('long');
+  const wav=samples(32768);
+  for(let i=0;i<8;i++)item.append(wav);
+  item.complete();item.playing();
+  assert.equal(clips.bytes,0);assert.equal(clips.prepare('long').replay,undefined);
+  abort.abort();
+});

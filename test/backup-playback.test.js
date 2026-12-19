@@ -5,7 +5,7 @@ import {EventEmitter} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createAudioPlayer,AudioPlayerStatus,NoSubscriberBehavior,VoiceConnectionStatus,entersState} from '@discordjs/voice';
 import {streamBackupSpeech} from '../src/backup-playback.js';
-import {playBackupAudio,waitBackupReady,backupPlayerBehaviors} from '../src/backup-audio.js';
+import {holdBackupPlayback,playBackupAudio,waitBackupReady,backupPlayerBehaviors} from '../src/backup-audio.js';
 const tick=()=>new Promise(r=>setImmediate(r));
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 function wave(){const b=Buffer.alloc(44+11520);b.write('RIFF');b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(2,22);b.writeUInt32LE(48000,24);b.writeUInt32LE(192000,28);b.writeUInt16LE(4,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(11520,40);return b;}
@@ -70,7 +70,7 @@ test('the production player pauses for a short transport loss and finishes the s
     source.write(Buffer.alloc(57600));const started=deferred(),job=playBackupAudio(player,source,{signal:abort.signal,onStart:started.resolve});job.then(()=>settled=true,()=>settled=true);
     await started.promise;connection.state={status:VoiceConnectionStatus.Disconnected};await entersState(player,AudioPlayerStatus.AutoPaused,1000);
     assert.equal(settled,false);assert.equal(source.destroyed,false);
-    connection.state={status:VoiceConnectionStatus.Ready};source.end(Buffer.alloc(11520));await job;assert.equal(player.state.status,AudioPlayerStatus.Idle);assert.equal(settled,true);
+    connection.state={status:VoiceConnectionStatus.Ready};source.end(Buffer.alloc(11520));assert.equal(await job,undefined);assert.equal(player.state.status,AudioPlayerStatus.Idle);assert.equal(settled,true);
   }finally{abort.abort();player.stop(true);source.destroy();subscription.unsubscribe();}
 });
 
@@ -81,6 +81,37 @@ test('production playback survives synthesis gaps longer than the previous three
   try{
     const started=deferred();source.write(Buffer.alloc(11520));const job=playBackupAudio(player,source,{signal:abort.signal,onStart:()=>{starts++;started.resolve();}});job.catch(()=>{});
     await started.promise;await delay(3300);assert.equal(player.state.status,AudioPlayerStatus.Playing);assert.equal(source.destroyed,false);
-    source.end(Buffer.alloc(11520));await job;assert.equal(starts,1);assert.equal(player.state.status,AudioPlayerStatus.Idle);
+    source.end(Buffer.alloc(11520));const gap=await job;assert.ok(gap>=2500&&gap%20===0);assert.equal(starts,1);assert.equal(player.state.status,AudioPlayerStatus.Idle);
   }finally{abort.abort();player.stop(true);source.destroy();subscription.unsubscribe();}
+});
+
+test('a listener arriving while playing or buffering suspends new audio packets until a single release',async()=>{
+  for(const early of [false,true]){
+    const abort=new AbortController(),player=createAudioPlayer({behaviors:{...backupPlayerBehaviors,noSubscriber:NoSubscriberBehavior.Play}});
+    const started=deferred(),source=new PassThrough();
+    let release;
+    try{
+      if(early)release=holdBackupPlayback(player,abort.signal);
+      const job=playBackupAudio(player,source,{signal:abort.signal,onStart:started.resolve});
+      source.write(Buffer.alloc(76800));await started.promise;
+      if(!early)release=holdBackupPlayback(player,abort.signal);
+      assert.equal(player.state.status,AudioPlayerStatus.Paused);
+      const resource=player.state.resource,ms=resource.playbackDuration;
+      await delay(80);assert.equal(resource.playbackDuration,ms);
+      release();release();assert.equal(player.state.status,AudioPlayerStatus.Playing);
+      assert.equal(player.state.resource,resource);
+      source.end();assert.equal(await job,undefined);
+      assert.equal(resource.playbackDuration,400);
+      assert.equal(player.listenerCount(AudioPlayerStatus.Playing),0);
+    }finally{abort.abort();player.stop(true);source.destroy();}
+  }
+});
+test('an aborted audience check never unpauses previously buffered audio',()=>{
+  const abort=new AbortController(),player=new EventEmitter();
+  let resumes=0;
+  player.state={status:AudioPlayerStatus.Playing};
+  player.pause=()=>{player.state.status=AudioPlayerStatus.Paused;return true;};
+  player.unpause=()=>{resumes++;};
+  const release=holdBackupPlayback(player,abort.signal);abort.abort();release();
+  assert.equal(resumes,0);assert.equal(player.listenerCount(AudioPlayerStatus.Playing),0);
 });

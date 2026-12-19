@@ -206,3 +206,16 @@ test('prefetch passes only bounded unspent lead time to a feature renderer and n
   const packed=await fixture(t,'packed'),fallback=packed.worker.stream('例',undefined,()=>{},{leadMs:1000});
   await tick();assert.equal(packed.writes[0].leadMs,undefined);packed.emit({end:true});await fallback;
 });
+
+test('only an explicit buffered option asks the feature worker for a whole-message plan',async t=>{
+  for(const engine of ['features','packed']){
+    const f=await fixture(t,engine);
+    for(const buffered of [true,false,'true',1,undefined]){
+      const job=f.worker.stream('例',undefined,()=>{},{leadMs:1000,buffered});await tick();
+      const data=f.writes.at(-1);
+      assert.equal(data.buffered,engine==='features'&&buffered===true?true:undefined);
+      if(data.buffered)assert.equal(data.leadMs,undefined);
+      f.emit({end:true});await job;
+    }
+  }
+});

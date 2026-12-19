@@ -339,3 +339,61 @@ test('only prefetching a different queued post can spend buffered audio time, bo
   assert.deepEqual(leads,[0,2000]);f.message('待機後');await f.reader.idle();assert.equal(leads[2],0);
   await f.reader.close();
 });
+
+test('latency window excludes queued and paused posts without dropping them from the overall target',async()=>{
+  const f=await fixture();
+  f.message('一');f.message('二');f.message('三');
+  await f.reader.idle();
+  const s=f.reader.state;
+  assert.equal(s.metrics.freeStarts.length,1);
+  await f.reader.handle({...i('pause'),customId:`read:pause:${s.id}:${s.controlRevision}`});
+  f.message('四');f.setTime(900);
+  await f.reader.handle({...i('resume'),customId:`read:resume:${s.id}:${s.controlRevision}`});
+  await f.reader.idle();
+  assert.equal(s.metrics.freeStarts.length,1);assert.equal(s.metrics.started,4);
+  assert.ok(s.metrics.overBudget>0);
+  f.message('五');await f.reader.idle();
+  assert.equal(s.metrics.freeStarts.length,2);assert.equal(s.metrics.started,5);
+  await f.reader.close();
+});
+
+test('a failed private ready card never disconnects a healthy reader or repeats a channel notice',async t=>{
+  let notices=0,updates=0,played=0;
+  const warn=t.mock.method(console,'warn',()=>{});
+  const reader=createBackupReader({guild:{id:'guild'},enabled:true,authorize:async()=>{},
+    resolveTargets:async()=>({text:{send:async()=>{notices++;return {async edit(){}};}},voice:{id:'voice'}}),
+    worker:()=>({ready:Promise.resolve(),async stream(_text,_signal,chunk){chunk(wave());},close(){}}),
+    speaker:async()=>({healthy:()=>true,async play(_pcm,options){played++;options.onStart();},close(){}})});
+  t.after(()=>reader.close());
+  const start=i('start');
+  start.editReply=async()=>{if(++updates===2)throw Object.assign(new Error('PRIVATE_FAILURE'),{code:10062});};
+  await reader.handle(start);
+  assert.equal(reader.state.ready,true);assert.equal(notices,1);assert.equal(updates,2);
+  reader.onMessage({guildId:'guild',channelId:'text',author:{bot:false},content:'新しい投稿'});await reader.idle();
+  assert.equal(played,1);assert.equal(warn.mock.callCount(),1);
+  assert.doesNotMatch(JSON.stringify(warn.mock.calls[0].arguments),/PRIVATE_FAILURE|新しい投稿/);
+});
+
+test('only relevant channel and listener events suspend audio, and coalesced checks resume once after the last approval',async()=>{
+  let checks=0,held=0,released=0;
+  const gate=Promise.withResolvers(),guild={id:'guild',members:{me:{id:'bot'}},voiceStates:{cache:new Map([['guest',{channelId:'voice'}]])}};
+  const f=await fixture({guild,authorize:async()=>{if(++checks===3)await gate.promise;},
+    speaker:async()=>({healthy:()=>true,hold(){held++;return()=>{released++;};},close(){}})});
+  await f.reader.revalidate({member:{id:'stranger'}});
+  await f.reader.revalidate({channel:{id:'unrelated',type:0}});
+  assert.equal(checks,2);
+  const joins=[f.reader.revalidate({member:{id:'guest'}}),f.reader.revalidate({channel:{id:'voice'}}),f.reader.revalidate()];
+  assert.equal(checks,3);assert.equal(held,1);assert.equal(released,0);
+  gate.resolve();await Promise.all(joins);
+  assert.equal(checks,4);assert.equal(held,1);assert.equal(released,1);
+  for(const change of [{member:{id:'owner'}},{member:{id:'bot'}},{channel:{id:'parent',type:4}},{channel:{id:'text'}}])await f.reader.revalidate(change);
+  assert.equal(checks,8);
+  await f.reader.close();
+});
+test('a rejected audience recheck leaves speech on hold until the session stops',async()=>{
+  let releases=0;
+  const f=await fixture({speaker:async()=>({healthy:()=>true,hold:()=>()=>{releases++;},close(){}})});
+  f.deny();
+  await f.reader.onVoiceChange({channelId:null},{guild:{id:'guild'},id:'new',channelId:'voice'});
+  assert.equal(f.reader.active,false);assert.equal(releases,0);
+});

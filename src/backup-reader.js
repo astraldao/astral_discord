@@ -1,6 +1,7 @@
 import {actionPicker,selectedAction} from './compact-controls.js';
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelType,PermissionFlagsBits as P,MessageFlags,StringSelectMenuBuilder} from 'discord.js';
 import {randomUUID} from 'node:crypto';
+import {freeStartStats,recordFreeStart,freeStartLine,gapStats,gapLine} from './backup-timing.js';
 import {backupText,backupTextModes} from './backup-text.js';
 import {createPersistentVoice} from './persistent-voice.js';
 import {connectBackupAudio} from './backup-audio.js';
@@ -11,31 +12,71 @@ import {createBackupClips} from './backup-clips.js';
 import {backupFaultMessage,backupFault,backupFailure,backupFailureSummary} from './backup-fault.js';
 import {themed,menuHomeButton} from './ui.js';
 const {payload}=themed('voice');
-const guide=()=>new ButtonBuilder().setLabel('設定・困ったとき').setStyle(ButtonStyle.Link).setURL('https://github.com/astraldao/astral_discord/blob/main/docs/BACKUP_VOICE.md');
+const guide=()=>new ButtonBuilder().setLabel('使い方').setStyle(ButtonStyle.Link).setURL('https://github.com/astraldao/astral_discord/blob/main/docs/BACKUP_VOICE.md');
 const button=(action,label,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId(`read:${action}`).setLabel(label).setStyle(style);
 class ReaderError extends Error{}
 const refresh=()=>button('status','状態を更新');
 export const readerActions=s=>[
   {value:'status',label:'状態を更新・操作画面へ',description:'現在の読み上げ状態を取得する'},
   {value:'details',label:'処理状況・内訳',description:'開始待ちと累計・読み飛ばしを確認する'},
+  ...(s.ready?[s.buffered?{value:'fast',label:'すぐ再生に戻す',description:'次の投稿から、冒頭の音声ができたら再生を開始'}:
+    {value:'smooth',label:'なめらか再生に切り替え',description:'次の投稿から、全文の合成を待って途中の音切れを軽減'}]:[]),
   ...(s.ready&&s.queue.length?[{value:'clear',label:'待機分を消去…',description:'現在の音声を残して、次の画面で確認する'}]:[]),
 ];
+function readingDetails(m){
+  const p=m.lastParts,free=freeStartStats(m);
+  const lines=[`再生開始 ${m.started}件 · 300ms超過 ${m.overBudget}件`,freeStartLine(free),
+    m.dropped||m.cleared?`読み飛ばし ${m.dropped}件 · 手動消去 ${m.cleared??0}件`:''];
+  if(!p)lines.push('\n内訳：まだ再生開始の記録がありません。');
+  else{
+    const parts=[['順番待ち',p.queuedMs],['権限確認',p.accessMs],['先頭合成',p.firstAudioMs],['再生準備',p.playerMs]];
+    if(p.buffered)parts.push(['全文の合成',p.bufferMs]);
+    const longest=parts.reduce((a,b)=>a[1]>=b[1]?a:b);
+    lines.push(`\n**内訳：${m.lastMs}ms**${m.lastMs>300?` · 最長は${longest[0]}`:''}`,
+      `順番待ち ${p.queuedMs}ms · 権限確認 ${p.accessMs}ms`,
+      `${p.buffered?'音声読込':'先頭合成'} ${p.firstAudioMs}ms · 再生準備 ${p.playerMs}ms`,
+      p.buffered?`全文の合成待ち ${p.bufferMs}ms · なめらか再生`:'権限確認と合成は並行します。',gapLine(gapStats(m)),
+      `\n先読み ${p.prefetched?'使用':'なし'} · 累計 ${m.prefetched??0}件`,
+      `同じ短文の再利用 ${p.reused?'使用':'なし'} · 累計 ${m.reused??0}件`);
+  }
+  if(!m.lastParts?.buffered&&m.lastGapMs>=120)lines.push('途切れるときは操作欄の「なめらか再生」をお試しください。');
+  lines.push('\n受信から再生開始までを計測。停止・再起動でリセットします。');
+  return '\n\n'+lines.filter(Boolean).join('\n');
+}
 export function backupReaderScreen(s,enabled,{details=false,failure,note=''}={}){
   if(!enabled)return payload('バックアップ読み上げ','**まだ有効になっていません**\n管理者に読み上げの有効化を依頼してください。設定手順は下のリンクから確認できます。',{state:'warning',components:[new ActionRowBuilder().addComponents(refresh(),guide(),menuHomeButton())]});
   if(!s)return payload('バックアップ読み上げ',`${failure?`${backupFailureSummary(failure)}\n\n`:''}**停止中**\n1. 聞きたいVCに参加する\n2. このチャンネルで読み方を選んで開始する\n\n**そのまま**　投稿の本文を読みます。\n**チャット向け**　リンク・コード・伏せ字などを短く読みます。\n\n開始後の投稿を、本文50文字＋「以下略」で順番に読みます。`,{state:failure?'warning':'normal',components:[new ActionRowBuilder().addComponents(button('start','そのまま開始',ButtonStyle.Primary),button('start-chat','チャット向けで開始')),new ActionRowBuilder().addComponents(refresh(),guide(),menuHomeButton())]});
   const m=s.metrics;
-  const phase=!s.ready?'接続と音声を準備しています':s.paused?(s.currentJob?'現在の文章の後で一時停止します':'一時停止中'):s.phase==='playing'?'読み上げ中':s.phase==='processing'?'次の音声を準備しています':'投稿を待っています';
-  const parts=m.lastParts;
-  const detail=details?`\n\n**処理状況**\n再生開始 ${m.started}件 · 300ms超過 ${m.overBudget}件\n読み飛ばし ${m.dropped}件（待ち行列上限） · 手動消去 ${m.cleared??0}件${parts?`\n内訳：順番待ち ${parts.queuedMs}ms · 権限確認 ${parts.accessMs}ms · 先頭合成 ${parts.firstAudioMs}ms · 再生準備 ${parts.playerMs}ms\n次の投稿の先読み ${parts.prefetched?'使用':'なし'} · 累計 ${m.prefetched??0}件\n同じ短文の再利用 ${parts.reused?'使用':'なし'} · 累計 ${m.reused??0}件\n権限確認と合成は並行するため、内訳の単純な合計にはなりません。`:'\n内訳：まだ再生開始の記録がありません。'}\nモード変更は次の新しい投稿から。待機中の本文は変えず、停止・再起動で読み方の選択はリセットされます。\n開始待ちはBotの受信から再生開始までで、順番待ちを含みます。Discordで聞こえるまでの通信時間は別にかかります。`:'';
+  const phase=!s.ready?'接続と音声を準備しています':s.paused?(s.currentJob?'現在の文章の後で一時停止します':'一時停止中'):s.phase==='playing'?'読み上げ中':s.phase==='processing'?s.currentJob?.buffered?'全文の音声を準備しています':'次の音声を準備しています':'投稿を待っています';
   const pressure=s.queue.length>=8?'\n⚠ 待機が満杯です。新しい投稿は読み飛ばされます。一時停止中なら再開し、不要な待機分は操作欄から消去できます。':s.queue.length>=6?'\n待機が増えています。投稿を少し待つか、不要な待機分を操作欄から確認してください。':'';
   const warning=`${pressure}${m.dropped?`\n⚠ 待ち行列の上限で ${m.dropped}件を読み飛ばしています。「処理状況・内訳」で確認できます。`:''}`;
   const intent=s.clearIntent,revision=s.controlRevision??0,mode=s.mode??'raw';
-  return payload('バックアップ読み上げ',`${note?`${note}\n\n`:''}${intent?`**確認時に待っていた ${intent.ids.length}件を消去しますか？**\n今の文章は最後まで読みます。再生に進んだ文章と、確認後の新しい投稿は残します。30秒以内に確定してください。\n\n`:''}**${phase}**\n読む場所 <#${s.textId}>\n聞く場所 ${s.voiceId?`<#${s.voiceId}>`:'確認中'}\n\n**待ち** ${s.queue.length}件 / 8件 · **直近の開始待ち** ${m.lastMs===null?'未計測':`${m.lastMs}ms`}\n**読み方** ${backupTextModes[mode]}${mode==='chat'?' · リンク等を短く整形':''}\n${s.paused?'新しい投稿は最大8件まで待機します。再開すると投稿順に続けます。':s.ready?`${mode==='chat'?'整形後の本文':'本文'}50文字まで・超えた分は「以下略」。投稿順に最後まで読みます。`:'準備完了後の新しい投稿から読みます。準備中も停止できます。'}${warning}${detail}\n\nVOICEVOX:ずんだもん`,{state:intent?'warning':'normal',components:[
-    new ActionRowBuilder().addComponents(button(`${s.paused?'resume':'pause'}:${s.id}:${revision}`,s.paused?'読み上げを再開':'一時停止',s.paused?ButtonStyle.Primary:ButtonStyle.Secondary).setDisabled(!s.ready),button(`stop:${s.id}`,'読み上げを停止',ButtonStyle.Danger)),
+  const picker=actionPicker(`read:actions:${s.id}:${revision}`,readerActions(s),'状態・内訳・再生方法・待機分');
+  const stop=button(`stop:${s.id}`,'読み上げを停止',ButtonStyle.Danger);
+  const queue=`**待ち** ${s.queue.length}件 / 8件`;
+  if(intent){
+    const count=intent.ids.length;
+    const body=`**確認時に待っていた ${count}件を消去しますか？**\n今の文章は最後まで読みます。再生に進んだ文章と、確認後の新しい投稿は残します。\n\n**${phase}**\n${queue}${warning}\n30秒以内に確定してください。`;
+    return payload('待機分を消去',`${body}\n\nVOICEVOX:ずんだもん`,{state:'warning',components:[
+      new ActionRowBuilder().addComponents(button(`confirm-clear:${s.id}:${revision}`,'確認分を消去',ButtonStyle.Danger),button(`cancel-clear:${s.id}:${revision}`,'消去せず戻る')),
+      picker,new ActionRowBuilder().addComponents(stop,menuHomeButton()),
+    ]});
+  }
+  if(details){
+    const body=`**${phase}** · ${queue}${pressure}${readingDetails(m)}`;
+    return payload('読み上げ / 処理状況',`${body}\n\nVOICEVOX:ずんだもん`,{components:[
+      picker,new ActionRowBuilder().addComponents(button('status','操作に戻る'),stop.setLabel('停止'),menuHomeButton()),
+    ]});
+  }
+  const hint=s.paused?'新しい投稿は最大8件まで待機します。再開すると投稿順に続けます。':
+    s.ready?`${mode==='chat'?'整形後の本文':'本文'}50文字まで・超えた分は「以下略」。投稿順に最後まで読みます。`:'準備完了後の新しい投稿から読みます。準備中も停止できます。';
+  const status=`**${phase}**\n読む場所 <#${s.textId}>\n聞く場所 ${s.voiceId?`<#${s.voiceId}>`:'確認中'}`;
+  const options=`**読み方** ${backupTextModes[mode]} · ${s.buffered?'なめらか再生':'すぐ再生'}`;
+  const wait=`${queue} · **直近の開始待ち** ${m.lastMs===null?'未計測':`${m.lastMs}ms`}`;
+  return payload('バックアップ読み上げ',`${note?`${note}\n\n`:''}${status}\n\n${wait}\n${options}\n${hint}${warning}\n\nVOICEVOX:ずんだもん`,{components:[
+    new ActionRowBuilder().addComponents(button(`${s.paused?'resume':'pause'}:${s.id}:${revision}`,s.paused?'読み上げを再開':'一時停止',s.paused?ButtonStyle.Primary:ButtonStyle.Secondary).setDisabled(!s.ready),stop),
     new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`read:mode:${s.id}:${revision}`).setPlaceholder('読み方を選ぶ').setDisabled(!s.ready).addOptions(Object.entries(backupTextModes).map(([value,label])=>({value,label,description:value==='raw'?'本文をそのまま読みます':'リンク・コード・伏せ字・絵文字を短く整形',default:mode===value})))),
-    actionPicker(`read:actions:${s.id}:${revision}`,readerActions(s),'状態・内訳・待機分の操作'),
-    new ActionRowBuilder().addComponents(guide(),menuHomeButton()),
-    ...(intent?[new ActionRowBuilder().addComponents(button(`confirm-clear:${s.id}:${revision}`,'確認時の待機分を消去',ButtonStyle.Danger),button(`cancel-clear:${s.id}:${revision}`,'消去せず戻る'))]:[]),
+    picker,new ActionRowBuilder().addComponents(guide(),menuHomeButton()),
   ]});
 }
 export function createBackupReader({guild,enabled=false,worker=createPersistentVoice,speaker=connectBackupAudio,voiceBusy=()=>false,volume=()=>30,activity=()=>()=>{},now=()=>performance.now(),resolveTargets,authorize,canControl,prefetch=true,onDiagnostic=()=>{}}={}){
@@ -73,7 +114,9 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
     if(s.checking){s.changed=true;return s.checking;}
     s.checking=(async()=>{
       try{
+        const release=s.voice?.hold?.();
         do{s.changed=false;await access(s);}while(s.changed&&session===s);
+        if(session===s&&!s.abort.signal.aborted)release?.();
       }catch(error){await failed(s,error,'ACCESS');}
       finally{s.checking=null;}
     })();
@@ -103,7 +146,7 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
       try{
         if(clip.replay){job.reused=true;for(const wav of clip.replay)receive(wav);}
         else{
-          await s.synth.stream(text,signal,receive,{leadMs});
+          await s.synth.stream(text,signal,receive,job.buffered?{buffered:true}:{leadMs});
           if(!job.discarded)clip.complete();
         }
       }
@@ -124,12 +167,20 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
       try{
         alive(s);s.currentJob=job;s.phase='processing';const queuedMs=Math.round(now()-job.received);
         if(!job.prepared){if(s.generating)await s.generating.done;alive(s);if(s.synthesisFailure)throw s.synthesisFailure;prepareJob(s,job);}
-        await streamBackupSpeech({text:job.text,signal:s.abort.signal,synth:{stream:(_text,_signal,onChunk)=>job.prepared.consume(onChunk)},voice:s.voice,authorize:async()=>{await access(s);alive(s);},pendingAccess:()=>s.checking,volume,now,onStart:parts=>{
+        let bufferMs=0;
+        if(job.buffered){
+          const start=now();
+          try{await job.prepared.done;}catch(error){throw backupFault(error,'SYNTHESIS');}
+          alive(s);bufferMs=Math.round(now()-start);
+        }
+        const gap=await streamBackupSpeech({text:job.text,signal:s.abort.signal,synth:{stream:(_text,_signal,onChunk)=>job.prepared.consume(onChunk)},voice:s.voice,authorize:async()=>{await access(s);alive(s);},pendingAccess:()=>s.checking,volume,now,onStart:parts=>{
           alive(s);s.phase='playing';job.playUntil=now()+job.audioMs;job.clip.playing?.();
           if(job.reused)s.metrics.reused++;
           const ms=Math.round(now()-job.received);s.metrics.started++;s.metrics.lastMs=ms;
-          s.metrics.lastParts={queuedMs,...parts,prefetched:!!job.prefetched,reused:!!job.reused};if(job.prefetched)s.metrics.prefetched++;if(ms>300)s.metrics.overBudget++;prepareNext(s);
+          if(job.free&&!job.buffered)recordFreeStart(s.metrics,ms);
+          s.metrics.lastParts={queuedMs,...parts,...(job.buffered?{buffered:true,bufferMs}:{}),prefetched:!!job.prefetched,reused:!!job.reused};if(job.prefetched)s.metrics.prefetched++;if(ms>300)s.metrics.overBudget++;prepareNext(s);
         }});
+        if(Number.isSafeInteger(gap))s.metrics.lastGapMs=gap;else delete s.metrics.lastGapMs;
       }catch(error){await failed(s,error);}
       finally{job.clip?.dispose?.();job.prepared?.dispose();if(s.currentJob===job)s.currentJob=null;if(session===s)s.phase='waiting';finish();}
       // A discarded prefetch can fail while the current sentence is playing.
@@ -143,7 +194,7 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
     async handle(i,requestedAction){try{
       if(requestedAction!==undefined&&!['status','stop'].includes(requestedAction))throw new ReaderError('読み上げ操作を確認してください。');
       const click=requestedAction?null:i.customId?.match(/^read:(start|start-chat|stop|status|details|pause|resume|mode|clear|confirm-clear|cancel-clear|actions)(?::([a-f0-9]{12}))?(?::(\d+))?$/);
-      const revisionActions=['pause','resume','mode','clear','confirm-clear','cancel-clear','actions'];
+      const revisionActions=['pause','resume','mode','clear','confirm-clear','cancel-clear','actions','smooth','fast'];
       if(!i.deferred&&!i.replied){
         if(click&&i.message?.flags?.has(MessageFlags.Ephemeral))await i.deferUpdate();
         else await i.deferReply({flags:MessageFlags.Ephemeral});
@@ -161,6 +212,10 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
         let note='';
         if(action==='pause'||action==='resume'){
           current.paused=action==='pause';advance(current);if(!current.paused){kick(current);prepareNext(current);}
+        }else if(action==='smooth'||action==='fast'){
+          if(click?.[1]!=='actions'||current.buffered===(action==='smooth'))throw new ReaderError('現在の再生方法を確認してください。');
+          current.buffered=action==='smooth';advance(current);
+          note=current.buffered?'✓ 次の投稿から、全文を準備して再生します。開始までの待ち時間は長くなります。':'✓ 次の投稿から、冒頭の音声ができたら再生します。';
         }else if(action==='mode'){
           if(i.values?.length!==1||!Object.hasOwn(backupTextModes,i.values[0]))throw new ReaderError('読み上げモードを選び直してください。');
           if(current.mode!==i.values[0]){current.mode=i.values[0];advance(current);}
@@ -178,13 +233,13 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
         }else{advance(current);note='✓ 待機分の消去を取り消しました。';}
         await i.editReply(backupReaderScreen(current,enabled,{note}));return;
       }
-      if(action==='status'||action==='details'){const current=session;if(current){await control(i,current);sameSession(current);if(current.clearIntent?.expires<=now())advance(current);}await i.editReply(backupReaderScreen(current,enabled,{details:action==='details',failure:lastFailure}));return;}
+      if(action==='status'||action==='details'){const current=session;if(current){await control(i,current);sameSession(current);if(current.clearIntent&&(action==='details'||current.clearIntent.expires<=now()))advance(current);}await i.editReply(backupReaderScreen(current,enabled,{details:action==='details',failure:lastFailure}));return;}
       if(action!=='start'&&action!=='start-chat')throw new ReaderError('読み上げ操作を確認してください。');
       if(!enabled){await i.editReply(backupReaderScreen(null,false));return;}
       if(session){const current=session;await control(i,current);sameSession(current);if(current.textId!==i.channelId)throw new ReaderError('別のテキストチャンネルで読み上げ中です。/menu の「操作」で「読み上げを停止」を選んでから開始してください。');await i.editReply(backupReaderScreen(current,true));return;}
       if(voiceBusy())throw new ReaderError('別の音声処理・速度測定が進行中です。終了後に開始してください。');
       // Reserve before any asynchronous lookup so another start cannot race a voice join.
-      const s={id:randomUUID().replaceAll('-','').slice(0,12),owner:i.user.id,textId:i.channelId,voiceId:null,phase:'preparing',ready:false,paused:false,mode:action==='start-chat'?'chat':'raw',controlRevision:0,nextJob:0,abort:new AbortController(),queue:[],metrics:{started:0,prefetched:0,reused:0,lastMs:null,lastParts:null,overBudget:0,dropped:0,cleared:0}};session=s;
+      const s={id:randomUUID().replaceAll('-','').slice(0,12),owner:i.user.id,textId:i.channelId,voiceId:null,phase:'preparing',ready:false,paused:false,buffered:false,mode:action==='start-chat'?'chat':'raw',controlRevision:0,nextJob:0,abort:new AbortController(),queue:[],metrics:{started:0,prefetched:0,reused:0,lastMs:null,lastParts:null,overBudget:0,dropped:0,cleared:0}};session=s;
       try{
         const {text,voice}=await targets(i);alive(s);s.voiceId=voice.id;
         await access(s);alive(s);await i.editReply(backupReaderScreen(s,true));
@@ -192,14 +247,19 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
         const connecting=Promise.resolve().then(()=>speaker(voice,s.abort.signal,{onFault:error=>failed(s,error,'CONNECTION')})).then(v=>{if(session!==s){v.close();throw new ReaderError('開始を取り消しました。');}s.voice=v;return v;});
         await Promise.all([s.synth.ready,connecting]);await access(s);alive(s);
         s.notice=await text.send(payload('バックアップ読み上げ',`このチャンネルの新しいテキストを <#${s.voiceId}> へ読み上げます。\n開始時の読み方 **${backupTextModes[s.mode]}** · 本文50文字＋「以下略」、投稿順に再生。停止は /menu の「操作」で「読み上げを停止」。\nVOICEVOX:ずんだもん`));
-        alive(s);lastFailure=null;s.ready=true;s.phase='waiting';await i.editReply(backupReaderScreen(s,true));
+        alive(s);lastFailure=null;s.ready=true;s.phase='waiting';
+        // The public notice and authorized connection are already live.
+        // An expired private status must not tear them down or attempt another post.
+        try{await i.editReply(backupReaderScreen(s,true));}
+        catch{console.warn('読み上げの非公開表示を更新できませんでした。状態を開き直してください。');}
       }catch(e){if(session===s)await stop();else if(s.notice)await s.notice.edit(payload('バックアップ読み上げ','開始を取り消しました。\nVOICEVOX:ずんだもん')).catch(()=>{});throw e;}
     }catch(e){await error(i,e);}},
     onMessage(message){
       const s=session;if(!s?.ready||message.guildId!==guild.id||message.channelId!==s.textId||message.partial||!message.author||message.author.bot||message.webhookId||message.system)return;
+      const received=now();
       const text=backupText(message.cleanContent??message.content,{mode:s.mode});if(!text)return;
       if(s.queue.length>=8){s.metrics.dropped++;return;}
-      s.queue.push({id:++s.nextJob,text,received:now()});kick(s);prepareNext(s);
+      s.queue.push({id:++s.nextJob,text,received,buffered:s.buffered,free:!s.currentJob&&!s.queue.length&&!s.paused&&!s.generating});kick(s);prepareNext(s);
     },async onVoiceChange(before,after){
       const s=session;if(!s||after.guild.id!==guild.id)return;
       if(after.id===s.owner&&after.channelId!==s.voiceId){await stop('開始した人がVCを移動・退出したため停止しました。');return;}
@@ -208,6 +268,13 @@ export function createBackupReader({guild,enabled=false,worker=createPersistentV
       if(before.channelId===s.voiceId||after.channelId===s.voiceId)await recheck(s);
     },async onChannelDelete(channel){
       const s=session;if(s&&(channel.guildId??channel.guild?.id)===guild.id&&[s.textId,s.voiceId].includes(channel.id))await stop('読み上げ元または接続先のチャンネルが削除されたため停止しました。');
-    },async revalidate(){const s=session;if(s?.ready)await recheck(s);},
+    },async revalidate(change){
+      const s=session;if(!s?.ready)return;
+      if(change?.channel&&change.channel.type!==ChannelType.GuildCategory&&
+        change.channel.id!==s.textId&&change.channel.id!==s.voiceId)return;
+      if(change?.member&&guild.voiceStates?.cache&&change.member.id!==s.owner&&
+        change.member.id!==guild.members?.me?.id&&guild.voiceStates.cache.get(change.member.id)?.channelId!==s.voiceId)return;
+      await recheck(s);
+    },
   };
 }

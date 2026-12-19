@@ -341,7 +341,7 @@ async function interaction(interaction) {
   }finally{finishTiming();finishActivity();}
 }
 function message(message){if(ready&&!stopping&&message.guildId===guild.id){backupReader?.onMessage(message);void chatDice?.onMessage(message);}}
-function revalidate(){void backupReader?.revalidate();}
+function revalidate(change){void backupReader?.revalidate(change);}
 function channelDelete(channel){void backupReader?.onChannelDelete(channel);}
 function voice(before,after) {
   void backupReader?.onVoiceChange(before,after);

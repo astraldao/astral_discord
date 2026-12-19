@@ -32,11 +32,11 @@ export async function streamBackupSpeech({text,signal,synth,voice,authorize,pend
     let checking;
     while((checking=pendingAccess?.())){await checking;signal.throwIfAborted();accessAt=now();}
     signal.throwIfAborted();
-    await voice.play(source,{signal,onStart:()=>onStart({
+    return voice.play(source,{signal,onStart:()=>onStart({
       accessMs:Math.round(accessAt-began),firstAudioMs:Math.round(firstAt-began),
       playerMs:Math.round(now()-Math.max(firstAt,accessAt)),
     })});
   })().catch(error=>{throw backupFault(error,'PLAYBACK');});
-  try{await Promise.race([Promise.all([generating,playing]),aborted]);}
+  try{const [,gap]=await Promise.race([Promise.all([generating,playing]),aborted]);return gap;}
   finally{signal.removeEventListener('abort',rejectAbort);source.destroy();}
 }

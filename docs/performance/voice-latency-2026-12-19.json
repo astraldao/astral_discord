@@ -1,0 +1,2475 @@
+{
+  "versionFrom": "8.2.0",
+  "versionTo": "8.3.0",
+  "engine": "VOICEVOX Core 0.17.0",
+  "dateUTC": "2026-12-19",
+  "conditions": "固定文13件、権限確認100msの模擬待ち、ローカルのAudioPlayer。Discord接続なし。開始は投稿受信からPlayingまで。starvedMsは再生中に音声が届かなかった時間の推定。",
+  "1": {
+    "before": {
+      "first": 307.0,
+      "within": 1,
+      "shortGap": 560.0,
+      "repeat": 104.5,
+      "long": 311.0,
+      "longGap": 1340.0,
+      "longHit": 311.5,
+      "longRepeatGap": 1290.0,
+      "queue": 6274.5,
+      "longest": 322,
+      "calls": 10.0,
+      "cpu": 21883.5,
+      "samples": [
+        {
+          "node": "v24.22.3",
+          "threads": 1,
+          "engine": "features",
+          "accessMs": 100,
+          "checks": 13,
+          "rows": [
+            {
+              "group": "first",
+              "startMs": 310,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 305,
+              "playerMs": 4,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 440,
+              "starvedMs": 300,
+              "endMs": 1168
+            },
+            {
+              "group": "first",
+              "startMs": 322,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 313,
+              "playerMs": 8,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 520,
+              "endMs": 1775
+            },
+            {
+              "group": "first",
+              "startMs": 301,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 299,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 1400,
+              "starvedMs": 940,
+              "endMs": 2761
+            },
+            {
+              "group": "repeat",
+              "startMs": 122,
+              "queuedMs": 0,
+              "accessMs": 114,
+              "firstAudioMs": 3,
+              "playerMs": 7,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 440,
+              "starvedMs": 0,
+              "endMs": 678
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 1,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 1040
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 1400,
+              "starvedMs": 0,
+              "endMs": 1622
+            },
+            {
+              "group": "queue",
+              "startMs": 309,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 305,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 2360,
+              "starvedMs": 1400,
+              "endMs": 4186
+            },
+            {
+              "group": "queue",
+              "startMs": 4289,
+              "gapMs": 103,
+              "queuedMs": 4186,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 840,
+              "starvedMs": 0,
+              "endMs": 5248
+            },
+            {
+              "group": "queue",
+              "startMs": 5351,
+              "gapMs": 103,
+              "queuedMs": 5248,
+              "accessMs": 101,
+              "firstAudioMs": 1,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 6290
+            },
+            {
+              "group": "long",
+              "startMs": 302,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 300,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 1340,
+              "endMs": 5121
+            },
+            {
+              "group": "long",
+              "startMs": 322,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 318,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 1360,
+              "endMs": 7120
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 301,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 300,
+              "playerMs": 1,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 1240,
+              "endMs": 5021
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 310,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 308,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 1260,
+              "endMs": 7009
+            }
+          ],
+          "calls": [
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 83968,
+              "cpuMs": 715
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 959
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 266240,
+              "cpuMs": 1350
+            },
+            {
+              "group": "queue",
+              "parts": 3,
+              "bytes": 452608,
+              "cpuMs": 2330
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 159744,
+              "cpuMs": 795
+            },
+            {
+              "group": "queue",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 1010
+            },
+            {
+              "group": "long",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 2940
+            },
+            {
+              "group": "long",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 4532
+            },
+            {
+              "group": "long-repeat",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 2848
+            },
+            {
+              "group": "long-repeat",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 4295
+            }
+          ]
+        },
+        {
+          "node": "v24.22.3",
+          "threads": 1,
+          "engine": "features",
+          "accessMs": 100,
+          "checks": 13,
+          "rows": [
+            {
+              "group": "first",
+              "startMs": 293,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 287,
+              "playerMs": 5,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 440,
+              "starvedMs": 280,
+              "endMs": 1131
+            },
+            {
+              "group": "first",
+              "startMs": 309,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 306,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 600,
+              "endMs": 1849
+            },
+            {
+              "group": "first",
+              "startMs": 305,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 303,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 1400,
+              "starvedMs": 940,
+              "endMs": 2764
+            },
+            {
+              "group": "repeat",
+              "startMs": 105,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 4,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 440,
+              "starvedMs": 0,
+              "endMs": 662
+            },
+            {
+              "group": "repeat",
+              "startMs": 104,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 1045
+            },
+            {
+              "group": "repeat",
+              "startMs": 109,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 1,
+              "playerMs": 5,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 1400,
+              "starvedMs": 0,
+              "endMs": 1637
+            },
+            {
+              "group": "queue",
+              "startMs": 351,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 345,
+              "playerMs": 4,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 2360,
+              "starvedMs": 1320,
+              "endMs": 4151
+            },
+            {
+              "group": "queue",
+              "startMs": 4258,
+              "gapMs": 108,
+              "queuedMs": 4148,
+              "accessMs": 102,
+              "firstAudioMs": 2,
+              "playerMs": 5,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 840,
+              "starvedMs": 0,
+              "endMs": 5215
+            },
+            {
+              "group": "queue",
+              "startMs": 5319,
+              "gapMs": 104,
+              "queuedMs": 5211,
+              "accessMs": 100,
+              "firstAudioMs": 1,
+              "playerMs": 4,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 6259
+            },
+            {
+              "group": "long",
+              "startMs": 320,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 313,
+              "playerMs": 5,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 1340,
+              "endMs": 5140
+            },
+            {
+              "group": "long",
+              "startMs": 294,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 292,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 1260,
+              "endMs": 6994
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 320,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 318,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 1320,
+              "endMs": 5118
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 313,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 311,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 1440,
+              "endMs": 7193
+            }
+          ],
+          "calls": [
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 83968,
+              "cpuMs": 681
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 1030
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 266240,
+              "cpuMs": 1358
+            },
+            {
+              "group": "queue",
+              "parts": 3,
+              "bytes": 452608,
+              "cpuMs": 2295
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 159744,
+              "cpuMs": 767
+            },
+            {
+              "group": "queue",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 927
+            },
+            {
+              "group": "long",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 2963
+            },
+            {
+              "group": "long",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 4317
+            },
+            {
+              "group": "long-repeat",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 2946
+            },
+            {
+              "group": "long-repeat",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 4709
+            }
+          ]
+        }
+      ]
+    },
+    "after": {
+      "first": 275.5,
+      "within": 6,
+      "shortGap": 570.0,
+      "repeat": 103.0,
+      "long": 306.5,
+      "longGap": 1340.0,
+      "longHit": 104.5,
+      "longRepeatGap": 0.0,
+      "queue": 6050.5,
+      "longest": 295,
+      "calls": 8.0,
+      "cpu": 14423.0,
+      "samples": [
+        {
+          "node": "v24.22.3",
+          "threads": 1,
+          "engine": "features",
+          "accessMs": 100,
+          "checks": 13,
+          "rows": [
+            {
+              "group": "first",
+              "startMs": 291,
+              "queuedMs": 1,
+              "accessMs": 100,
+              "firstAudioMs": 284,
+              "playerMs": 6,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 440,
+              "starvedMs": 320,
+              "endMs": 1168
+            },
+            {
+              "group": "first",
+              "startMs": 266,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 264,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 580,
+              "endMs": 1785
+            },
+            {
+              "group": "first",
+              "startMs": 295,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 293,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 1400,
+              "starvedMs": 960,
+              "endMs": 2774
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 440,
+              "starvedMs": 0,
+              "endMs": 663
+            },
+            {
+              "group": "repeat",
+              "startMs": 104,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 1045
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 1400,
+              "starvedMs": 0,
+              "endMs": 1622
+            },
+            {
+              "group": "queue",
+              "startMs": 322,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 320,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 2360,
+              "starvedMs": 1240,
+              "endMs": 4041
+            },
+            {
+              "group": "queue",
+              "startMs": 4142,
+              "gapMs": 102,
+              "queuedMs": 4040,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 840,
+              "starvedMs": 0,
+              "endMs": 5082
+            },
+            {
+              "group": "queue",
+              "startMs": 5185,
+              "gapMs": 103,
+              "queuedMs": 5082,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 6123
+            },
+            {
+              "group": "long",
+              "startMs": 329,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 326,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 1260,
+              "endMs": 5068
+            },
+            {
+              "group": "long",
+              "startMs": 328,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 326,
+              "playerMs": 1,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 1400,
+              "endMs": 7168
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 104,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 3360,
+              "starvedMs": 0,
+              "endMs": 3583
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 1,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 5320,
+              "starvedMs": 0,
+              "endMs": 5542
+            }
+          ],
+          "calls": [
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 83968,
+              "cpuMs": 690
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 946
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 266240,
+              "cpuMs": 1344
+            },
+            {
+              "group": "queue",
+              "parts": 3,
+              "bytes": 452608,
+              "cpuMs": 2376
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 159744,
+              "cpuMs": 801
+            },
+            {
+              "group": "queue",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 1021
+            },
+            {
+              "group": "long",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 2889
+            },
+            {
+              "group": "long",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 4490
+            }
+          ]
+        },
+        {
+          "node": "v24.22.3",
+          "threads": 1,
+          "engine": "features",
+          "accessMs": 100,
+          "checks": 13,
+          "rows": [
+            {
+              "group": "first",
+              "startMs": 275,
+              "queuedMs": 1,
+              "accessMs": 101,
+              "firstAudioMs": 269,
+              "playerMs": 4,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 440,
+              "starvedMs": 300,
+              "endMs": 1132
+            },
+            {
+              "group": "first",
+              "startMs": 273,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 267,
+              "playerMs": 6,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 560,
+              "endMs": 1769
+            },
+            {
+              "group": "first",
+              "startMs": 276,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 270,
+              "playerMs": 6,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 1400,
+              "starvedMs": 980,
+              "endMs": 2772
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 440,
+              "starvedMs": 0,
+              "endMs": 663
+            },
+            {
+              "group": "repeat",
+              "startMs": 102,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 1,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 1042
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 1400,
+              "starvedMs": 0,
+              "endMs": 1622
+            },
+            {
+              "group": "queue",
+              "startMs": 297,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 293,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 2360,
+              "starvedMs": 1100,
+              "endMs": 3875
+            },
+            {
+              "group": "queue",
+              "startMs": 3977,
+              "gapMs": 102,
+              "queuedMs": 3874,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 840,
+              "starvedMs": 0,
+              "endMs": 4937
+            },
+            {
+              "group": "queue",
+              "startMs": 5039,
+              "gapMs": 102,
+              "queuedMs": 4937,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 5978
+            },
+            {
+              "group": "long",
+              "startMs": 279,
+              "queuedMs": 0,
+              "accessMs": 99,
+              "firstAudioMs": 276,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 1280,
+              "endMs": 5038
+            },
+            {
+              "group": "long",
+              "startMs": 285,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 282,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 1460,
+              "endMs": 7183
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 105,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 3360,
+              "starvedMs": 0,
+              "endMs": 3584
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 106,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 5320,
+              "starvedMs": 0,
+              "endMs": 5545
+            }
+          ],
+          "calls": [
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 83968,
+              "cpuMs": 663
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 922
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 266240,
+              "cpuMs": 1352
+            },
+            {
+              "group": "queue",
+              "parts": 3,
+              "bytes": 452608,
+              "cpuMs": 2197
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 159744,
+              "cpuMs": 823
+            },
+            {
+              "group": "queue",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 943
+            },
+            {
+              "group": "long",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 2847
+            },
+            {
+              "group": "long",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 4542
+            }
+          ]
+        }
+      ]
+    },
+    "buffered": {
+      "node": "v24.22.3",
+      "threads": 1,
+      "engine": "features",
+      "accessMs": 100,
+      "checks": 13,
+      "rows": [
+        {
+          "group": "first",
+          "startMs": 620,
+          "queuedMs": 1,
+          "accessMs": 101,
+          "firstAudioMs": 4,
+          "playerMs": 5,
+          "buffered": true,
+          "bufferMs": 512,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 440,
+          "starvedMs": 0,
+          "endMs": 1178
+        },
+        {
+          "group": "first",
+          "startMs": 858,
+          "queuedMs": 0,
+          "accessMs": 100,
+          "firstAudioMs": 3,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 756,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 820,
+          "starvedMs": 0,
+          "endMs": 1797
+        },
+        {
+          "group": "first",
+          "startMs": 1283,
+          "queuedMs": 0,
+          "accessMs": 100,
+          "firstAudioMs": 1,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 1181,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 1400,
+          "starvedMs": 0,
+          "endMs": 2802
+        },
+        {
+          "group": "repeat",
+          "startMs": 129,
+          "queuedMs": 0,
+          "accessMs": 113,
+          "firstAudioMs": 1,
+          "playerMs": 14,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 440,
+          "starvedMs": 0,
+          "endMs": 681
+        },
+        {
+          "group": "repeat",
+          "startMs": 103,
+          "queuedMs": 0,
+          "accessMs": 100,
+          "firstAudioMs": 2,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 820,
+          "starvedMs": 0,
+          "endMs": 1042
+        },
+        {
+          "group": "repeat",
+          "startMs": 103,
+          "queuedMs": 0,
+          "accessMs": 100,
+          "firstAudioMs": 6,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 1400,
+          "starvedMs": 0,
+          "endMs": 1624
+        },
+        {
+          "group": "queue",
+          "startMs": 2197,
+          "queuedMs": 1,
+          "accessMs": 101,
+          "firstAudioMs": 1,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 2091,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 2360,
+          "starvedMs": 0,
+          "endMs": 4676
+        },
+        {
+          "group": "queue",
+          "startMs": 4778,
+          "gapMs": 103,
+          "queuedMs": 4672,
+          "accessMs": 101,
+          "firstAudioMs": 0,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": true,
+          "reused": false,
+          "audioMs": 840,
+          "starvedMs": 0,
+          "endMs": 5737
+        },
+        {
+          "group": "queue",
+          "startMs": 5839,
+          "gapMs": 102,
+          "queuedMs": 5733,
+          "accessMs": 101,
+          "firstAudioMs": 0,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": true,
+          "reused": false,
+          "audioMs": 820,
+          "starvedMs": 0,
+          "endMs": 6778
+        },
+        {
+          "group": "long",
+          "startMs": 2934,
+          "queuedMs": 0,
+          "accessMs": 100,
+          "firstAudioMs": 1,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 2831,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 3360,
+          "starvedMs": 0,
+          "endMs": 6420
+        },
+        {
+          "group": "long",
+          "startMs": 4287,
+          "queuedMs": 1,
+          "accessMs": 100,
+          "firstAudioMs": 2,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 4182,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 5320,
+          "starvedMs": 0,
+          "endMs": 9727
+        },
+        {
+          "group": "long-repeat",
+          "startMs": 106,
+          "queuedMs": 0,
+          "accessMs": 100,
+          "firstAudioMs": 2,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 3360,
+          "starvedMs": 0,
+          "endMs": 3585
+        },
+        {
+          "group": "long-repeat",
+          "startMs": 105,
+          "queuedMs": 0,
+          "accessMs": 100,
+          "firstAudioMs": 1,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 5320,
+          "starvedMs": 0,
+          "endMs": 5543
+        }
+      ],
+      "calls": [
+        {
+          "group": "first",
+          "parts": 1,
+          "bytes": 83968,
+          "cpuMs": 508
+        },
+        {
+          "group": "first",
+          "parts": 1,
+          "bytes": 155648,
+          "cpuMs": 753
+        },
+        {
+          "group": "first",
+          "parts": 1,
+          "bytes": 266240,
+          "cpuMs": 1173
+        },
+        {
+          "group": "queue",
+          "parts": 2,
+          "bytes": 452608,
+          "cpuMs": 2084
+        },
+        {
+          "group": "queue",
+          "parts": 1,
+          "bytes": 159744,
+          "cpuMs": 784
+        },
+        {
+          "group": "queue",
+          "parts": 1,
+          "bytes": 155648,
+          "cpuMs": 763
+        },
+        {
+          "group": "long",
+          "parts": 2,
+          "bytes": 645120,
+          "cpuMs": 2823
+        },
+        {
+          "group": "long",
+          "parts": 3,
+          "bytes": 1017856,
+          "cpuMs": 4165
+        }
+      ]
+    }
+  },
+  "2": {
+    "before": {
+      "first": 246.0,
+      "within": 6,
+      "shortGap": 290.0,
+      "repeat": 103.0,
+      "long": 236.0,
+      "longGap": 450.0,
+      "longHit": 227.0,
+      "longRepeatGap": 530.0,
+      "queue": 5304.5,
+      "longest": 286,
+      "calls": 10.0,
+      "cpu": 27134.5,
+      "samples": [
+        {
+          "node": "v24.22.3",
+          "threads": 2,
+          "engine": "features",
+          "accessMs": 100,
+          "checks": 13,
+          "rows": [
+            {
+              "group": "first",
+              "startMs": 206,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 190,
+              "playerMs": 14,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 440,
+              "starvedMs": 100,
+              "endMs": 858
+            },
+            {
+              "group": "first",
+              "startMs": 236,
+              "queuedMs": 0,
+              "accessMs": 111,
+              "firstAudioMs": 234,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 240,
+              "endMs": 1415
+            },
+            {
+              "group": "first",
+              "startMs": 271,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 268,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 1400,
+              "starvedMs": 420,
+              "endMs": 2210
+            },
+            {
+              "group": "repeat",
+              "startMs": 102,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 5,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 440,
+              "starvedMs": 0,
+              "endMs": 661
+            },
+            {
+              "group": "repeat",
+              "startMs": 126,
+              "queuedMs": 0,
+              "accessMs": 114,
+              "firstAudioMs": 0,
+              "playerMs": 12,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 1063
+            },
+            {
+              "group": "repeat",
+              "startMs": 105,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 1400,
+              "starvedMs": 0,
+              "endMs": 1624
+            },
+            {
+              "group": "queue",
+              "startMs": 322,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 315,
+              "playerMs": 5,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 2360,
+              "starvedMs": 500,
+              "endMs": 3298
+            },
+            {
+              "group": "queue",
+              "startMs": 3402,
+              "gapMs": 104,
+              "queuedMs": 3295,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 3,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 840,
+              "starvedMs": 0,
+              "endMs": 4340
+            },
+            {
+              "group": "queue",
+              "startMs": 4442,
+              "gapMs": 102,
+              "queuedMs": 4337,
+              "accessMs": 100,
+              "firstAudioMs": 1,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 5381
+            },
+            {
+              "group": "long",
+              "startMs": 228,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 224,
+              "playerMs": 4,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 580,
+              "endMs": 4290
+            },
+            {
+              "group": "long",
+              "startMs": 244,
+              "queuedMs": 0,
+              "accessMs": 102,
+              "firstAudioMs": 239,
+              "playerMs": 4,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 460,
+              "endMs": 6140
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 326,
+              "queuedMs": 0,
+              "accessMs": 125,
+              "firstAudioMs": 320,
+              "playerMs": 6,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 500,
+              "endMs": 4301
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 235,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 233,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 740,
+              "endMs": 6413
+            }
+          ],
+          "calls": [
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 83968,
+              "cpuMs": 885
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 1194
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 266240,
+              "cpuMs": 1603
+            },
+            {
+              "group": "queue",
+              "parts": 3,
+              "bytes": 452608,
+              "cpuMs": 2856
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 159744,
+              "cpuMs": 993
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 155648,
+              "cpuMs": 1076
+            },
+            {
+              "group": "long",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 3920
+            },
+            {
+              "group": "long",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 5484
+            },
+            {
+              "group": "long-repeat",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 3666
+            },
+            {
+              "group": "long-repeat",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 5900
+            }
+          ]
+        },
+        {
+          "node": "v24.22.3",
+          "threads": 2,
+          "engine": "features",
+          "accessMs": 100,
+          "checks": 13,
+          "rows": [
+            {
+              "group": "first",
+              "startMs": 227,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 219,
+              "playerMs": 6,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 440,
+              "starvedMs": 140,
+              "endMs": 923
+            },
+            {
+              "group": "first",
+              "startMs": 286,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 271,
+              "playerMs": 15,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 340,
+              "endMs": 1553
+            },
+            {
+              "group": "first",
+              "startMs": 256,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 253,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 1400,
+              "starvedMs": 600,
+              "endMs": 2373
+            },
+            {
+              "group": "repeat",
+              "startMs": 102,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 1,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 440,
+              "starvedMs": 0,
+              "endMs": 661
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 1042
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 1400,
+              "starvedMs": 0,
+              "endMs": 1622
+            },
+            {
+              "group": "queue",
+              "startMs": 244,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 241,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 2360,
+              "starvedMs": 400,
+              "endMs": 3124
+            },
+            {
+              "group": "queue",
+              "startMs": 3226,
+              "gapMs": 103,
+              "queuedMs": 3123,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 840,
+              "starvedMs": 0,
+              "endMs": 4186
+            },
+            {
+              "group": "queue",
+              "startMs": 4289,
+              "gapMs": 103,
+              "queuedMs": 4185,
+              "accessMs": 101,
+              "firstAudioMs": 1,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 5228
+            },
+            {
+              "group": "long",
+              "startMs": 248,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 242,
+              "playerMs": 5,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 440,
+              "endMs": 4164
+            },
+            {
+              "group": "long",
+              "startMs": 208,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 203,
+              "playerMs": 5,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 440,
+              "endMs": 6084
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 209,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 206,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 560,
+              "endMs": 4247
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 219,
+              "queuedMs": 0,
+              "accessMs": 105,
+              "firstAudioMs": 217,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 480,
+              "endMs": 6138
+            }
+          ],
+          "calls": [
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 83968,
+              "cpuMs": 915
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 1476
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 266240,
+              "cpuMs": 1948
+            },
+            {
+              "group": "queue",
+              "parts": 3,
+              "bytes": 452608,
+              "cpuMs": 2568
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 159744,
+              "cpuMs": 1011
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 155648,
+              "cpuMs": 1055
+            },
+            {
+              "group": "long",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 3288
+            },
+            {
+              "group": "long",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 5334
+            },
+            {
+              "group": "long-repeat",
+              "parts": 4,
+              "bytes": 645120,
+              "cpuMs": 3484
+            },
+            {
+              "group": "long-repeat",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 5613
+            }
+          ]
+        }
+      ]
+    },
+    "after": {
+      "first": 253.0,
+      "within": 6,
+      "shortGap": 200.0,
+      "repeat": 103.5,
+      "long": 282.0,
+      "longGap": 380.0,
+      "longHit": 104.5,
+      "longRepeatGap": 0.0,
+      "queue": 5256.0,
+      "longest": 264,
+      "calls": 8.0,
+      "cpu": 18293.5,
+      "samples": [
+        {
+          "node": "v24.22.3",
+          "threads": 2,
+          "engine": "features",
+          "accessMs": 100,
+          "checks": 13,
+          "rows": [
+            {
+              "group": "first",
+              "startMs": 264,
+              "queuedMs": 1,
+              "accessMs": 101,
+              "firstAudioMs": 254,
+              "playerMs": 9,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 440,
+              "starvedMs": 40,
+              "endMs": 862
+            },
+            {
+              "group": "first",
+              "startMs": 264,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 256,
+              "playerMs": 9,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 180,
+              "endMs": 1378
+            },
+            {
+              "group": "first",
+              "startMs": 233,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 228,
+              "playerMs": 5,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 1400,
+              "starvedMs": 380,
+              "endMs": 2130
+            },
+            {
+              "group": "repeat",
+              "startMs": 104,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 1,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 440,
+              "starvedMs": 0,
+              "endMs": 663
+            },
+            {
+              "group": "repeat",
+              "startMs": 104,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 1042
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 1400,
+              "starvedMs": 0,
+              "endMs": 1622
+            },
+            {
+              "group": "queue",
+              "startMs": 294,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 289,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 2360,
+              "starvedMs": 300,
+              "endMs": 3076
+            },
+            {
+              "group": "queue",
+              "startMs": 3188,
+              "gapMs": 113,
+              "queuedMs": 3074,
+              "accessMs": 103,
+              "firstAudioMs": 3,
+              "playerMs": 9,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 840,
+              "starvedMs": 0,
+              "endMs": 4141
+            },
+            {
+              "group": "queue",
+              "startMs": 4244,
+              "gapMs": 103,
+              "queuedMs": 4139,
+              "accessMs": 101,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 5186
+            },
+            {
+              "group": "long",
+              "startMs": 296,
+              "queuedMs": 0,
+              "accessMs": 110,
+              "firstAudioMs": 290,
+              "playerMs": 5,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 360,
+              "endMs": 4135
+            },
+            {
+              "group": "long",
+              "startMs": 241,
+              "queuedMs": 1,
+              "accessMs": 100,
+              "firstAudioMs": 237,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 340,
+              "endMs": 6020
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 105,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 1,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 3360,
+              "starvedMs": 0,
+              "endMs": 3584
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 105,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 5320,
+              "starvedMs": 0,
+              "endMs": 5544
+            }
+          ],
+          "calls": [
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 83968,
+              "cpuMs": 918
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 1203
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 266240,
+              "cpuMs": 1609
+            },
+            {
+              "group": "queue",
+              "parts": 3,
+              "bytes": 452608,
+              "cpuMs": 2822
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 159744,
+              "cpuMs": 1000
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 155648,
+              "cpuMs": 1259
+            },
+            {
+              "group": "long",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 3598
+            },
+            {
+              "group": "long",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 5277
+            }
+          ]
+        },
+        {
+          "node": "v24.22.3",
+          "threads": 2,
+          "engine": "features",
+          "accessMs": 100,
+          "checks": 13,
+          "rows": [
+            {
+              "group": "first",
+              "startMs": 259,
+              "queuedMs": 1,
+              "accessMs": 101,
+              "firstAudioMs": 246,
+              "playerMs": 11,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 440,
+              "starvedMs": 60,
+              "endMs": 876
+            },
+            {
+              "group": "first",
+              "startMs": 218,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 215,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 220,
+              "endMs": 1377
+            },
+            {
+              "group": "first",
+              "startMs": 247,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 242,
+              "playerMs": 5,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 1400,
+              "starvedMs": 380,
+              "endMs": 2164
+            },
+            {
+              "group": "repeat",
+              "startMs": 110,
+              "queuedMs": 1,
+              "accessMs": 101,
+              "firstAudioMs": 2,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 440,
+              "starvedMs": 0,
+              "endMs": 669
+            },
+            {
+              "group": "repeat",
+              "startMs": 102,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 1040
+            },
+            {
+              "group": "repeat",
+              "startMs": 103,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 3,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 1400,
+              "starvedMs": 0,
+              "endMs": 1623
+            },
+            {
+              "group": "queue",
+              "startMs": 261,
+              "queuedMs": 0,
+              "accessMs": 102,
+              "firstAudioMs": 257,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 2360,
+              "starvedMs": 480,
+              "endMs": 3222
+            },
+            {
+              "group": "queue",
+              "startMs": 3334,
+              "gapMs": 112,
+              "queuedMs": 3220,
+              "accessMs": 102,
+              "firstAudioMs": 2,
+              "playerMs": 9,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 840,
+              "starvedMs": 0,
+              "endMs": 4293
+            },
+            {
+              "group": "queue",
+              "startMs": 4402,
+              "gapMs": 109,
+              "queuedMs": 4292,
+              "accessMs": 102,
+              "firstAudioMs": 2,
+              "playerMs": 7,
+              "prefetched": true,
+              "reused": false,
+              "audioMs": 820,
+              "starvedMs": 0,
+              "endMs": 5326
+            },
+            {
+              "group": "long",
+              "startMs": 369,
+              "queuedMs": 1,
+              "accessMs": 100,
+              "firstAudioMs": 360,
+              "playerMs": 4,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 3360,
+              "starvedMs": 400,
+              "endMs": 4247
+            },
+            {
+              "group": "long",
+              "startMs": 268,
+              "queuedMs": 0,
+              "accessMs": 101,
+              "firstAudioMs": 264,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": false,
+              "audioMs": 5320,
+              "starvedMs": 440,
+              "endMs": 6148
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 104,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 0,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 3360,
+              "starvedMs": 0,
+              "endMs": 3584
+            },
+            {
+              "group": "long-repeat",
+              "startMs": 104,
+              "queuedMs": 0,
+              "accessMs": 100,
+              "firstAudioMs": 1,
+              "playerMs": 2,
+              "prefetched": false,
+              "reused": true,
+              "audioMs": 5320,
+              "starvedMs": 0,
+              "endMs": 5542
+            }
+          ],
+          "calls": [
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 83968,
+              "cpuMs": 949
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 155648,
+              "cpuMs": 1269
+            },
+            {
+              "group": "first",
+              "parts": 2,
+              "bytes": 266240,
+              "cpuMs": 1637
+            },
+            {
+              "group": "queue",
+              "parts": 3,
+              "bytes": 452608,
+              "cpuMs": 3008
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 159744,
+              "cpuMs": 1084
+            },
+            {
+              "group": "queue",
+              "parts": 1,
+              "bytes": 155648,
+              "cpuMs": 1108
+            },
+            {
+              "group": "long",
+              "parts": 3,
+              "bytes": 645120,
+              "cpuMs": 4052
+            },
+            {
+              "group": "long",
+              "parts": 4,
+              "bytes": 1017856,
+              "cpuMs": 5794
+            }
+          ]
+        }
+      ]
+    },
+    "buffered": {
+      "node": "v24.22.3",
+      "threads": 2,
+      "engine": "features",
+      "accessMs": 100,
+      "checks": 13,
+      "rows": [
+        {
+          "group": "first",
+          "startMs": 477,
+          "queuedMs": 1,
+          "accessMs": 101,
+          "firstAudioMs": 6,
+          "playerMs": 5,
+          "buffered": true,
+          "bufferMs": 366,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 440,
+          "starvedMs": 0,
+          "endMs": 1033
+        },
+        {
+          "group": "first",
+          "startMs": 561,
+          "queuedMs": 0,
+          "accessMs": 101,
+          "firstAudioMs": 3,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 458,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 820,
+          "starvedMs": 0,
+          "endMs": 1505
+        },
+        {
+          "group": "first",
+          "startMs": 784,
+          "queuedMs": 1,
+          "accessMs": 101,
+          "firstAudioMs": 1,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 679,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 1400,
+          "starvedMs": 0,
+          "endMs": 2308
+        },
+        {
+          "group": "repeat",
+          "startMs": 112,
+          "queuedMs": 1,
+          "accessMs": 101,
+          "firstAudioMs": 1,
+          "playerMs": 6,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 440,
+          "starvedMs": 0,
+          "endMs": 668
+        },
+        {
+          "group": "repeat",
+          "startMs": 103,
+          "queuedMs": 0,
+          "accessMs": 101,
+          "firstAudioMs": 1,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 820,
+          "starvedMs": 0,
+          "endMs": 1043
+        },
+        {
+          "group": "repeat",
+          "startMs": 108,
+          "queuedMs": 1,
+          "accessMs": 100,
+          "firstAudioMs": 3,
+          "playerMs": 4,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 1400,
+          "starvedMs": 0,
+          "endMs": 1635
+        },
+        {
+          "group": "queue",
+          "startMs": 1250,
+          "queuedMs": 1,
+          "accessMs": 100,
+          "firstAudioMs": 1,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 1146,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 2360,
+          "starvedMs": 0,
+          "endMs": 3729
+        },
+        {
+          "group": "queue",
+          "startMs": 3833,
+          "gapMs": 104,
+          "queuedMs": 3727,
+          "accessMs": 101,
+          "firstAudioMs": 0,
+          "playerMs": 3,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": true,
+          "reused": false,
+          "audioMs": 840,
+          "starvedMs": 0,
+          "endMs": 4791
+        },
+        {
+          "group": "queue",
+          "startMs": 4894,
+          "gapMs": 102,
+          "queuedMs": 4789,
+          "accessMs": 101,
+          "firstAudioMs": 0,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": true,
+          "reused": false,
+          "audioMs": 820,
+          "starvedMs": 0,
+          "endMs": 5833
+        },
+        {
+          "group": "long",
+          "startMs": 1723,
+          "queuedMs": 0,
+          "accessMs": 101,
+          "firstAudioMs": 2,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 1620,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 3360,
+          "starvedMs": 0,
+          "endMs": 5201
+        },
+        {
+          "group": "long",
+          "startMs": 2713,
+          "queuedMs": 0,
+          "accessMs": 101,
+          "firstAudioMs": 1,
+          "playerMs": 4,
+          "buffered": true,
+          "bufferMs": 2608,
+          "prefetched": false,
+          "reused": false,
+          "audioMs": 5320,
+          "starvedMs": 0,
+          "endMs": 8149
+        },
+        {
+          "group": "long-repeat",
+          "startMs": 103,
+          "queuedMs": 0,
+          "accessMs": 100,
+          "firstAudioMs": 1,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 3360,
+          "starvedMs": 0,
+          "endMs": 3582
+        },
+        {
+          "group": "long-repeat",
+          "startMs": 106,
+          "queuedMs": 0,
+          "accessMs": 100,
+          "firstAudioMs": 2,
+          "playerMs": 2,
+          "buffered": true,
+          "bufferMs": 0,
+          "prefetched": false,
+          "reused": true,
+          "audioMs": 5320,
+          "starvedMs": 0,
+          "endMs": 5545
+        }
+      ],
+      "calls": [
+        {
+          "group": "first",
+          "parts": 1,
+          "bytes": 83968,
+          "cpuMs": 734
+        },
+        {
+          "group": "first",
+          "parts": 1,
+          "bytes": 155648,
+          "cpuMs": 976
+        },
+        {
+          "group": "first",
+          "parts": 1,
+          "bytes": 266240,
+          "cpuMs": 1385
+        },
+        {
+          "group": "queue",
+          "parts": 2,
+          "bytes": 452608,
+          "cpuMs": 2280
+        },
+        {
+          "group": "queue",
+          "parts": 1,
+          "bytes": 159744,
+          "cpuMs": 960
+        },
+        {
+          "group": "queue",
+          "parts": 1,
+          "bytes": 155648,
+          "cpuMs": 957
+        },
+        {
+          "group": "long",
+          "parts": 2,
+          "bytes": 645120,
+          "cpuMs": 3275
+        },
+        {
+          "group": "long",
+          "parts": 3,
+          "bytes": 1017856,
+          "cpuMs": 5238
+        }
+      ]
+    }
+  }
+}

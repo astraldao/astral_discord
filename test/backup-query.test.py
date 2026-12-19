@@ -7,7 +7,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'scripts'))
 spec=importlib.util.spec_from_file_location('backup',Path(__file__).resolve().parent.parent/'scripts/backup-synthesize.py')
 module=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-from backup_render import packed_queries,FeatureRenderer,prepare_renderer,MAX_FRAMES,next_render_frames,prefetch_head
+from backup_render import packed_queries,FeatureRenderer,prepare_renderer,MAX_FRAMES,next_render_frames,prefetch_head,balanced_plan,predicted_wait,first_window
 import io
 import wave
 
@@ -199,6 +199,69 @@ class RenderAdapters(unittest.TestCase):
         synth._Synthesizer__render=render
         chunks=list(FeatureRenderer(synth,lambda:clock[0]).chunks(self.query()))
         self.assertEqual([p['frameEnd']-p['frameStart'] for p,_ in chunks],[12,48,192,192,192,113])
+
+    def test_first_window_avoids_an_extra_native_call_at_one_thread(self):
+        for count in range(1, MAX_FRAMES + 1):
+            old = (max(0, count-12)+191)//192
+            for threads in [1,2,3,4]:
+                size = first_window(count, threads)
+                self.assertTrue(10 <= size <= 18)
+                self.assertLessEqual((max(0, count-size)+191)//192, old)
+        self.assertEqual(first_window(204,1),12)
+        self.assertEqual(first_window(202,1),10)
+        self.assertEqual(first_window(118,2),18)
+
+    def test_predicted_per_call_and_total_underrun_never_increase_under_an_equal_cost_per_frame(self):
+        improvements = 0
+        for rate in [.002,.003,.004,.006,.007,.008,.012,.018]:
+            for first in [10,12,18]:
+                measured = rate*(first+28)/first
+                for remaining in range(1,MAX_FRAMES-first+1,29):
+                    standard = next_render_frames(remaining,1,measured,first=first)
+                    plan = balanced_plan(remaining,first,measured,standard)
+                    if not plan:continue
+                    old = [standard]+[192]*((remaining-standard)//192)
+                    if (remaining-standard)%192:old.append((remaining-standard)%192)
+                    self.assertEqual(sum(plan),remaining)
+                    self.assertTrue(all(1<=n<=192 for n in plan))
+                    self.assertLessEqual(len(plan),len(old))
+                    before=predicted_wait(old,rate,first)
+                    after=predicted_wait(plan,rate,first)
+                    self.assertLessEqual(after[0],before[0]+.00001)
+                    self.assertLessEqual(after[1],before[1]+.00001)
+                    improvements+=1
+        self.assertGreater(improvements,200)
+        for measured in [0,.25,3]:
+            self.assertEqual(balanced_plan(380,12,measured,48),[])
+
+    def test_adaptive_renderer_delivers_identical_samples_and_bounds_when_a_host_suddenly_slows_down(self):
+        for threads,head in [(1,10),(2,18)]:
+            for slow in [False,True]:
+                clock=[0.]
+                synth=self.synth(400)
+                native=synth._Synthesizer__render
+                def render(a,start,stop):
+                    clock[0]+=(.31 if slow and start else .007)*(stop-start+28)
+                    return native(a,start,stop)
+                synth._Synthesizer__render=render
+                parts=list(FeatureRenderer(synth,lambda:clock[0],threads=threads).chunks(self.query()))
+                self.assertEqual(parts[0][0]['frameEnd'],head)
+                self.assertEqual(parts[-1][0]['frameEnd'],400)
+                self.assertTrue(all(1<=p['frameEnd']-p['frameStart']<=192 for p,_ in parts))
+                if slow:self.assertTrue(all(p['frameEnd']-p['frameStart']<=33 for p,_ in parts[2:]))
+                else:self.assertLessEqual(len(parts),4)
+                pcm=b''.join(wav[44:] for _,wav in parts)
+                self.assertEqual(pcm,b''.join(bytes([n%256,0])*1024 for n in range(400)))
+
+    def test_whole_message_renders_complete_native_windows_and_respects_the_slow_host_cap(self):
+        for rate,limit in [(.007,192),(.2,22)]:
+            renderer=FeatureRenderer(self.synth(427),lambda:0,threads=1)
+            renderer.seconds_per_frame=rate
+            pieces=list(renderer.chunks(self.query(),buffered=True))
+            self.assertEqual(pieces[0][0]['frameEnd'],limit)
+            self.assertEqual(pieces[-1][0]['frameEnd'],427)
+            if limit==192:self.assertEqual(len(pieces),3)
+            self.assertLessEqual(sum(len(w) for _,w in pieces),8*1024*1024)
 
     def test_invalid_feature_dimensions_and_incomplete_pcm_are_rejected(self):
         for count,rate in [(0,93.75),(MAX_FRAMES+1,93.75),(3.5,93.75),(24,80)]:
