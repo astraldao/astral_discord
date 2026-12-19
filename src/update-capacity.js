@@ -1,5 +1,5 @@
-import {open,opendir,lstat,realpath,statfs} from 'node:fs/promises';
-import {constants} from 'node:fs';
+import {opendir,lstat,realpath,statfs} from 'node:fs/promises';
+import {readBoundedFile} from './private-file.js';
 import {join,resolve} from 'node:path';
 import {BoundedBytes} from './bounded-bytes.js';
 import {dependencyHash,validSha,REPOSITORY} from '../scripts/auto-update.js';
@@ -16,11 +16,7 @@ async function responseText(response,signal,maximum){
   try{while(true){signal.throwIfAborted();const part=await reader.read();signal.throwIfAborted();if(part.done)break;bytes.append(part.value);}return new TextDecoder('utf-8',{fatal:true}).decode(bytes.finish());}
   finally{bytes.dispose();await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-async function lockFile(path){
-  const file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
-  try{const info=await file.stat();if(!info.isFile()||info.size>65536)throw new Error('capacity unavailable');const buffer=Buffer.alloc(65537),{bytesRead}=await file.read(buffer,0,buffer.length,0);if(bytesRead>65536)throw new Error('capacity unavailable');return buffer.subarray(0,bytesRead);}
-  finally{await file.close();}
-}
+const lockFile=path=>readBoundedFile(path,65536);
 export function updateSourceBytes(value){
   if(!value||value.truncated!==false||!Array.isArray(value.tree)||value.tree.length>10000)throw new Error('capacity unavailable');
   let bytes=0;const paths=new Set();
@@ -50,7 +46,7 @@ export function createUpdateCapacity({root=process.cwd(),fetcher=fetch,now=Date.
   let cached,pending;
   return async function estimate(data){
     const currentSha=data.current?.sha,targetSha=data.latest?.sha;
-    if(!validSha(targetSha)||targetSha===currentSha||['preparing','switching'].includes(data.phase))return null;
+    if(data.checking||data.expired||!validSha(targetSha)||targetSha===currentSha||['preparing','switching'].includes(data.phase))return null;
     const key=`${currentSha}:${targetSha}`;
     if(cached?.key===key&&now()>=cached.value.checkedAt&&now()-cached.value.checkedAt<30000)return structuredClone(cached.value);
     if(pending)return pending.key===key?structuredClone(await pending.job):null;

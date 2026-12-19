@@ -92,3 +92,11 @@ test('permissions, expiry and session replacement after estimation suppress the 
 test('capacity lookup failure is optional and does not prevent deliberate version confirmation',async()=>{
   const controller=createVersionController({updater:{request:async()=>data()},access:async()=>true,estimateCapacity:async()=>{throw new Error('PRIVATE_PATH');}});await controller.open(interaction());const s=[...controller.sessions.sessions.values()][0];const i=interaction(`updates:${s.id}:${s.turn}:check`);await controller.handle(i);assert.ok(!JSON.stringify(i.replies).includes('PRIVATE_PATH'));await controller.handle(interaction(`updates:${s.id}:${s.turn}:confirm`));assert.equal(s.confirm,true);assert.equal(s.target,target);
 });
+
+test('a check still in progress or an expired candidate cannot request capacity metadata',async t=>{
+  const fixtureData=await fixture(t);
+  for(const state of [{checking:true},{expired:true}]){
+    assert.equal(await fixtureData.estimate({...data(),...state}),null);
+  }
+  assert.equal(fixtureData.calls.length,0);
+});

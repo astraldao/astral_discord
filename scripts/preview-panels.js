@@ -1,7 +1,8 @@
 // Render only invented fixtures. Selects are closed, buttons are inert.
 // Use actual builder output so the examples exercise Discord's size checks.
 const escape=text=>String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const md=value=>escape(value.replace(/<#\d+>/gu,'#ロビー').replace(/<t:\d+:[a-zA-Z]>/gu,'数分前'))
+const md=value=>escape(value.replace(/<#\d+>/gu,'#ロビー').replace(/<t:\d+:T>/gu,'21:20:00').replace(/<t:\d+:[a-zA-Z]>/gu,'数分前'))
+  .replace(/\[([^\[\]]+)\]\(https:\/\/github\.com\/astraldao\/astral_discord\/[a-zA-Z0-9/.#-]+\)/gu,'<u>$1</u>')
   .replace(/\*\*([^*]+)\*\*/gu,'<strong>$1</strong>').replace(/\x60([^\x60]+)\x60/gu,'<code>$1</code>');
 function controls(message){
   return message.components.map(row=>'<div class="row">'+row.toJSON().components.map(c=>{

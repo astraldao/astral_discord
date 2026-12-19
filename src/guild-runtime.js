@@ -52,6 +52,8 @@ import {TrpgStore} from './trpg-store.js';
 import {createTrpgController} from './trpg-ui.js';
 import {text,themed,themeForNamespace,openButton,cancelButton,countdownCard,waitingCard,menuHomeButton} from './ui.js';
 const {payload}=themed('voice');
+// The release tree, package cache and disk belong to one Bot process.
+const estimateCapacity=createUpdateCapacity();
 export async function createGuildRuntime({client,guild,root,env,runtimeEnv,resourcePresence,updateClient,diceJudge,voiceProbe,botVersion,network,globalBusy,voiceBusy,readingActive=()=>false,sharedResources,scheduleHub,initialMonth=()=>null}) {
 const settings=new SettingsStore(`${root}/settings.json`,{version:1,lobbyId:null,targetIds:[],seconds:5,voice:true,enforce:true,panel:null});
 await settings.load();
@@ -66,7 +68,8 @@ let stopScheduleRefresh=()=>{};
 const gameWallets=await new GameWalletStore(`${root}/game-wallets.json`).load();
 const backupEnabled=env.ASTRAL_BACKUP_TTS==='1';
 const globalAccess=i=>globalNetworkAdmin(client,env.GUILD_ID,guild,i);
-const versions=createVersionController({updater:updateClient,estimateCapacity:createUpdateCapacity(),access:globalAccess,beforeStart:async()=>{if(voiceProbe.busy)throw new EntryError('処理速度を測定中です。中断または完了後に更新してください。');if(globalBusy())throw new EntryError('別サーバーを含む処理やゲームが進行中です。完了後に更新してください。');}});
+const maintenanceBlocker=()=>readingActive()?'reading':voiceProbe.busy?'measuring':globalBusy()?'active':null;
+const versions=createVersionController({updater:updateClient,estimateCapacity,access:globalAccess,blocker:maintenanceBlocker});
 const queue=sharedResources.entryQueue, pending=new Map(),grants=new Map();
 const limits=new InteractionLimits(),timing=createInteractionTiming();
 let chatDice,speedMeasurements,restarts,runtimeSettings,mainMenu,backupReader,banner,imageWorkshop,admin,densuke,trpg,profile,blackjack,casino,rps,four,schedule,sharedSchedules,interactionHandlers,chipAccount,chipTools,forumTags,refreshPanel,ready=false,stopping=false,revision=0;
@@ -252,7 +255,7 @@ function settingsChanged(stage) {
       return {entryPending:!!job&&!job.abort.signal.aborted,entryAhead:job?.ahead,gameActive:blackjack.current(i)?.game?.phase==='playing',readingWaiting:reading?.owner===i.user.id?reading.queue.length:undefined,readingOwned:reading?.owner===i.user.id,readingPaused:reading?.owner===i.user.id&&reading.paused,readingEnabled:backupEnabled,diceEnabled:settings.chatDiceEnabled,diceFullContent:client.options.intents.has(GatewayIntentBits.MessageContent)};
     },openVc:i=>choose(i),openRead:(i,action)=>backupReader.handle(i,action),openGame:i=>blackjack.lobby(i),openProfile:i=>profile.open(i),openWallet:i=>chipAccount.openSelf(i),openCalendar:i=>sharedSchedules.open(i),openWorkshop:i=>imageWorkshop.open(i)});
     trpg=createTrpgController({store:trpgStore,guild,active:()=>!stopping});
-    restarts=createRestartController({guild,access:globalAccess,store:runtimeEnv,rpc:updateClient,supported:env.ASTRAL_RESTART_PROTOCOL==='1'&&process.connected,beforeStart:()=>{if(globalBusy())throw new EntryError('読み上げ・VC入室・ゲームなどが進行中です。終了後に再起動してください。');}});
+    restarts=createRestartController({guild,access:globalAccess,store:runtimeEnv,rpc:updateClient,supported:env.ASTRAL_RESTART_PROTOCOL==='1'&&process.connected,blocker:maintenanceBlocker});
     runtimeSettings=createRuntimeEnvController({guild,access:globalAccess,store:runtimeEnv});
     admin=createAdminController({settings,guild,shortcuts,homeStatus:()=>({
       version:botVersion,entries:pending.size,speech:backupReader.active,paused:backupReader.state?.paused,

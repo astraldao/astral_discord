@@ -5,6 +5,11 @@ export const runtimeVariables=[
   {key:'ASTRAL_BACKUP_TTS',label:'バックアップ読み上げ',default:'0',valid:value=>/^[01]$/.test(value),help:'0=OFF、1=ON。ONにする前にDiscord Developer PortalでMessage Content Intentを有効にしてください。'},
   {key:'VOICEVOX_BACKUP_THREADS',label:'合成スレッド上限',default:'2',valid:value=>/^[1-4]$/.test(value),help:'1〜4。既定は2。実行時はCPU割当・並列度までに制限します。1コアなら1スレッドです。'},
 ];
+export function runtimeValueLabel(key,value){
+  const item=runtimeVariables.find(v=>v.key===key);
+  if(!item||typeof value!=='string'||!item.valid(value))return '未確認';
+  return key==='ASTRAL_BACKUP_TTS'?value==='1'?'ON':'OFF':`${value}スレッド`;
+}
 export function validateRuntimeValues(values){
   if(!values||typeof values!=='object'||Array.isArray(values)||Object.keys(values).some(key=>!runtimeVariables.some(d=>d.key===key)))throw new Error('許可されていない起動設定です。');
   for(const d of runtimeVariables)if(Object.hasOwn(values,d.key)&&(typeof values[d.key]!=='string'||!d.valid(values[d.key])))throw new Error('起動設定の値が不正です。');
