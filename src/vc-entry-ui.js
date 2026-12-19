@@ -3,6 +3,7 @@ import {canEnter} from './queue.js';
 import {optionText} from './compact-controls.js';
 import {themed,menuHomeButton,choiceNavigation,personalReadingButton} from './ui.js';
 const {payload}=themed('voice');
+export class EntryError extends Error{}
 
 // Only a freshly fetched, visible lobby may appear in the private guide.
 export async function lobbyEntryGuide({guild,member,lobbyId}){

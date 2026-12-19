@@ -8,7 +8,7 @@ test('hub keeps two common buttons and every purpose in a picker, with admin con
   for(const admin of [false,true]){
     const m=mainMenuScreen({admin}),b=controls(m);
     assert.deepEqual(b.slice(0,2).map(c=>c.custom_id),['menu:vc','menu:calendar']);
-    assert.ok(b.some(c=>c.custom_id==='menu:help'));const purposes=b.find(c=>c.custom_id==='menu:find').options.map(o=>o.value);assert.deepEqual(purposes,['vc','read','game','calendar','workshop','profile','wallet']);assert.equal(b.filter(c=>c.type===2).length,admin?4:3);
+    assert.ok(b.some(c=>c.custom_id==='menu:help'));const purposes=b.find(c=>c.custom_id==='menu:find').options.map(o=>o.value);assert.deepEqual(purposes,['vc','read','game','calendar','workshop','profile','wallet','dice']);assert.equal(b.filter(c=>c.type===2).length,admin?4:3);
     assert.equal(b.some(c=>c.custom_id==='admin:open'),admin);
     assert.equal(b.filter(c=>c.style===1).length,1);
     assert.deepEqual(m.attachments,[]);assert.deepEqual(m.allowedMentions.parse,[]);
@@ -16,7 +16,7 @@ test('hub keeps two common buttons and every purpose in a picker, with admin con
   }
 });
 
-const recentOptions=i=>controls(i.result).find(c=>c.custom_id==='menu:recent')?.options??[];
+const recentOptions=i=>controls(i.result).find(c=>c.custom_id==='menu:find')?.options.filter(o=>o.description.startsWith('最近 · '))??[];
 function fixture(){
   let stamp=1000,allowed=true;const calls=[],c=createMainMenu({now:()=>stamp,access:async()=>allowed?{admin:false}:false,
     ...Object.fromEntries(['Vc','Game','Profile','Wallet','Calendar','Workshop'].map(name=>[`open${name}`,async()=>calls.push(name.toLowerCase())])),

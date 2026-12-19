@@ -47,10 +47,13 @@ export function menuHelpViews(topic){
     trouble:{label:'うまく動かないとき',body:menuTroubleshooting[topic]}};
 }
 
-// Keep runtime guidance to three booleans; no arbitrary service state enters a card.
+// Keep runtime guidance to known booleans; no arbitrary service state enters a card.
 export function menuCapabilities(value){
   const raw=value??{};
-  return Object.fromEntries(['readingEnabled','diceEnabled','diceFullContent','entryPending','readingOwned','readingPaused'].filter(key=>typeof raw[key]==='boolean').map(key=>[key,raw[key]]));
+  const result=Object.fromEntries(['gameActive','readingEnabled','diceEnabled','diceFullContent','entryPending','readingOwned','readingPaused'].filter(key=>typeof raw[key]==='boolean').map(key=>[key,raw[key]]));
+  if(result.entryPending&&Number.isInteger(raw.entryAhead)&&raw.entryAhead>=0&&raw.entryAhead<20)result.entryAhead=raw.entryAhead;
+  if(result.readingOwned&&Number.isInteger(raw.readingWaiting)&&raw.readingWaiting>=0&&raw.readingWaiting<=8)result.readingWaiting=raw.readingWaiting;
+  return result;
 }
 export function menuCapabilityNote(topic,value){
   const state=menuCapabilities(value);

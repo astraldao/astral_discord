@@ -1,3 +1,6 @@
+import {createInteractionTiming} from './interaction-timing.js';
+import {suggestCommand} from './command-search.js';
+import {ShortcutStore} from './shortcuts.js';
 import {ScheduleError} from './schedule-errors.js';
 import {SharedBotResourceError} from './shared-bot-resources.js';
 import {globalNetworkAdmin} from './server-network-access.js';
@@ -9,7 +12,7 @@ import {createBackupReader} from './backup-reader.js';
 import {createImageWorkshop} from './image-workshop-ui.js';
 import {createBannerController} from './banner-ui.js';
 import {createMainMenu} from './main-menu.js';
-import {lobbyEntryGuide,availableDestinations,destinationScreen} from './vc-entry-ui.js';
+import {lobbyEntryGuide,availableDestinations,destinationScreen,EntryError} from './vc-entry-ui.js';
 import {createVersionController} from './version-ui.js';
 import {createUpdateCapacity} from './update-capacity.js';
 import {GatewayIntentBits, PermissionFlagsBits as P, ActionRowBuilder,
@@ -44,18 +47,12 @@ import {createBlackjackController} from './blackjack-ui.js';
 import {createProfileController} from './profile-ui.js';
 import {TrpgStore} from './trpg-store.js';
 import {createTrpgController} from './trpg-ui.js';
-import {text,themed,themeForNamespace,polishMessage,openButton,cancelButton,countdownCard,waitingCard,menuHomeButton} from './ui.js';
+import {text,themed,themeForNamespace,openButton,cancelButton,countdownCard,waitingCard,menuHomeButton} from './ui.js';
 const {payload}=themed('voice');
-// Every interaction response passes through the shared button rules, including screens built outside payload().
-function polishResponses(interaction){
-  for(const method of ['reply','update','editReply','followUp']){
-    const original=interaction[method];
-    if(typeof original==='function')interaction[method]=options=>original.call(interaction,polishMessage(options));
-  }
-}
 export async function createGuildRuntime({client,guild,root,env,runtimeEnv,resourcePresence,updateClient,diceJudge,voiceProbe,botVersion,network,globalBusy,voiceBusy,readingActive=()=>false,sharedResources,scheduleHub}) {
 const settings=new SettingsStore(`${root}/settings.json`,{version:1,lobbyId:null,targetIds:[],seconds:5,voice:true,enforce:true,panel:null});
 await settings.load();
+const shortcuts=await new ShortcutStore(`${root}/shortcuts.json`).load().catch(()=>{console.warn('ボタン配置を読み込めないため標準の配置を使います。');return null;});
 const personalReadings=await new PersonalReadingsStore(`${root}/personal-readings.json`).load();
 const trpgStore=await new TrpgStore(`${root}/trpg.json`).load();
 const scheduleStore=scheduleHub?scheduleHub.view(guild.id):await new ScheduleStore(`${root}/schedules.json`).load();
@@ -65,7 +62,7 @@ const backupEnabled=env.ASTRAL_BACKUP_TTS==='1';
 const globalAccess=i=>globalNetworkAdmin(client,env.GUILD_ID,guild,i);
 const versions=createVersionController({updater:updateClient,estimateCapacity:createUpdateCapacity(),access:globalAccess,beforeStart:async()=>{if(voiceProbe.busy)throw new EntryError('処理速度を測定中です。中断または完了後に更新してください。');if(globalBusy())throw new EntryError('別サーバーを含む処理やゲームが進行中です。完了後に更新してください。');}});
 const queue=sharedResources.entryQueue, pending=new Map(),grants=new Map();
-const limits=new InteractionLimits();
+const limits=new InteractionLimits(),timing=createInteractionTiming();
 let chatDice,speedMeasurements,restarts,runtimeSettings,mainMenu,backupReader,banner,imageWorkshop,admin,densuke,trpg,profile,blackjack,casino,rps,four,schedule,sharedSchedules,interactionHandlers,chipAccount,chipTools,forumTags,refreshPanel,ready=false,stopping=false,revision=0;
 const quiet=async operation=>{try{await operation();}catch{}};
 const updateJob=(job,message)=>job.updates=(job.updates??Promise.resolve()).then(()=>quiet(()=>job.interaction.editReply(message)));
@@ -75,7 +72,6 @@ const cancelJob=(job,reason)=>{
   if(!job.started && pending.get(job.userId)===job)pending.delete(job.userId);
 };
 const configured=()=>{const c=settings.get();if(!c.lobbyId || !c.targetIds.length)throw new EntryError('管理者が /admin の「VC設定」でロビーと行き先を設定してください。');return c;};
-class EntryError extends Error {}
 
 async function validate(job,{freshMember=true,freshChannel=false}={}) {
   if(sharedResources?.imageBusy)throw new EntryError('画像の処理中です。完了後に入室してください。');
@@ -96,7 +92,7 @@ async function validate(job,{freshMember=true,freshChannel=false}={}) {
   return {member, channel};
 }
 async function run(job) {
-  job.started=true;const finishActivity=resourcePresence.activity();
+  job.started=true;job.ahead=0;const finishActivity=resourcePresence.activity();
   let audio, notice,phase='validation';
   try {
     const c=job.config;
@@ -195,27 +191,32 @@ function settingsChanged() {
     casino=createCasinoController({guild,wallet:gameWallets,openWork:i=>chipTools.openWork(i)});
     blackjack=createBlackjackController({guild,wallet:gameWallets,openWallet:i=>chipAccount.openSelf(i),openTransfer:i=>chipTools.openTransfer(i),openCasual:i=>rps.open(i),openFour:i=>four.open(i),openWork:i=>chipTools.openWork(i),openCasino:(i,kind)=>casino.open(i,kind),casinoCurrent:i=>casino.current(i)});
     profile=createProfileController({store:personalReadings,guild,words:()=>settings.get().words});
-    mainMenu=createMainMenu({guild,capabilities:i=>{
+    mainMenu=createMainMenu({guild,shortcuts,capabilities:i=>{
       const job=pending.get(i.user.id),reading=backupReader.state;
-      return {entryPending:!!job&&!job.abort.signal.aborted,readingOwned:reading?.owner===i.user.id,readingPaused:reading?.owner===i.user.id&&reading.paused,readingEnabled:backupEnabled,diceEnabled:settings.chatDiceEnabled,diceFullContent:client.options.intents.has(GatewayIntentBits.MessageContent)};
+      return {entryPending:!!job&&!job.abort.signal.aborted,entryAhead:job?.ahead,gameActive:blackjack.current(i)?.game?.phase==='playing',readingWaiting:reading?.owner===i.user.id?reading.queue.length:undefined,readingOwned:reading?.owner===i.user.id,readingPaused:reading?.owner===i.user.id&&reading.paused,readingEnabled:backupEnabled,diceEnabled:settings.chatDiceEnabled,diceFullContent:client.options.intents.has(GatewayIntentBits.MessageContent)};
     },openVc:i=>choose(i),openRead:(i,action)=>backupReader.handle(i,action),openGame:i=>blackjack.lobby(i),openProfile:i=>profile.open(i),openWallet:i=>chipAccount.openSelf(i),openCalendar:i=>sharedSchedules.open(i),openWorkshop:i=>imageWorkshop.open(i)});
     trpg=createTrpgController({store:trpgStore,guild});
     restarts=createRestartController({guild,access:globalAccess,store:runtimeEnv,rpc:updateClient,supported:env.ASTRAL_RESTART_PROTOCOL==='1'&&process.connected,beforeStart:()=>{if(globalBusy())throw new EntryError('読み上げ・VC入室・ゲームなどが進行中です。終了後に再起動してください。');}});
     runtimeSettings=createRuntimeEnvController({guild,access:globalAccess,store:runtimeEnv});
-    admin=createAdminController({settings,guild,securityScan:createSecurityScan(),refreshPanel,changed:settingsChanged,pendingCount:()=>[...pending.values()].filter(job=>!job.moving && !job.abort.signal.aborted).length,openDensuke:i=>densuke.open(i),openTrpg:i=>trpg.open(i),openForum:i=>forumTags.open(i),openChips:i=>chipAccount.openAdmin(i),openSchedule:i=>schedule.openAdmin(i),openUpdates:i=>versions.open(i),openBanner:i=>banner.open(i),openRuntime:i=>runtimeSettings.open(i),openRestart:i=>restarts.open(i),openPerformance:i=>speedMeasurements.open(i),openServers:i=>network.ui.open(i),jevTest:diceJudge,diagnose:createDiagnostics({settings,guild,diceState:()=>({enabled:settings.chatDiceEnabled,fullContent:client.options.intents.has(GatewayIntentBits.MessageContent),judge:diceJudge.snapshot()}),version:botVersion,pendingCount:()=>pending.size,backupState:()=>({enabled:backupEnabled,active:backupReader.active,lastFailure:backupReader.lastFailure,metrics:backupReader.state?.metrics,waiting:backupReader.state?.queue.length,paused:backupReader.state?.paused})})});
+    admin=createAdminController({settings,guild,shortcuts,homeStatus:()=>({
+      version:botVersion,entries:pending.size,speech:backupReader.active,paused:backupReader.state?.paused,
+      waiting:backupReader.state?.queue.length,voiceStopped:!backupReader.active&&!!backupReader.lastFailure,
+      restart:guild.id===env.GUILD_ID&&runtimeEnv.snapshot?.().pending===true,
+    }),securityScan:createSecurityScan(),refreshPanel,changed:settingsChanged,pendingCount:()=>[...pending.values()].filter(job=>!job.moving && !job.abort.signal.aborted).length,openDensuke:i=>densuke.open(i),openTrpg:i=>trpg.open(i),openForum:i=>forumTags.open(i),openChips:i=>chipAccount.openAdmin(i),openSchedule:i=>schedule.openAdmin(i),openUpdates:i=>versions.open(i),openBanner:i=>banner.open(i),openRuntime:i=>runtimeSettings.open(i),openRestart:i=>restarts.open(i),openPerformance:i=>speedMeasurements.open(i),openServers:i=>network.ui.open(i),jevTest:diceJudge,diagnose:createDiagnostics({settings,guild,interactionTiming:timing.snapshot,diceState:()=>({enabled:settings.chatDiceEnabled,fullContent:client.options.intents.has(GatewayIntentBits.MessageContent),judge:diceJudge.snapshot()}),version:botVersion,pendingCount:()=>pending.size,backupState:()=>({enabled:backupEnabled,active:backupReader.active,lastFailure:backupReader.lastFailure,metrics:backupReader.state?.metrics,waiting:backupReader.state?.queue.length,paused:backupReader.state?.paused})})});
     interactionHandlers=createInteractionHandlers({serverNetwork:network.ui,mainMenu,backupReader,speedMeasurements,restarts,runtimeSettings,banner,imageWorkshop,versions,admin,densuke,trpg,profile,forumTags,sharedSchedules,schedule,blackjack,casino,rps,four,chipAccount,chipTools});
 async function interaction(interaction) {
   if (!ready || interaction.guildId !== guild.id) return;
+  if(interaction.isAutocomplete?.())return suggestCommand(interaction);
   const route=interactionRoute(interaction);if(!route)return;
-  polishResponses(interaction);
+  const finishTiming=timing.observe(interaction,route.namespace);
   const command=route.kind==='command',component=route.kind==='component'&&route.target==='vc';
   const menuComponent=route.kind==='component'&&route.target==='menu';
   const featureComponent=route.kind==='component'&&!['vc','menu'].includes(route.target);
-  // Acknowledge performance buttons before presence updates and other bookkeeping.
-  if(featureComponent&&route.target==='perf'&&!await speedMeasurements.acknowledge(interaction))return;
   let finishActivity=()=>{};
   let vcPhase='ack',vcAckStarted;
   try {
+    // Acknowledge performance buttons before presence updates and other bookkeeping.
+    if(featureComponent&&route.target==='perf'&&!await speedMeasurements.acknowledge(interaction))return;
     const cancellation=interaction.isButton() && interaction.customId.startsWith('vc:cancel:');
     if(!cancellation) {
       const wait=limits.consume(interaction.user.id,component && interaction.isStringSelectMenu());
@@ -270,14 +271,14 @@ async function interaction(interaction) {
     pending.set(job.userId,job);
     void queue.add(()=>run(job),{signal:job.abort.signal,onPosition:ahead=>{
       if(job.started || job.abort.signal.aborted)return;
-      void updateJob(job,{...waitingCard(job.channelName,ahead,job.config.seconds),components:[cancelButton(job)]});
+      job.ahead=ahead;void updateJob(job,{...waitingCard(job.channelName,ahead,job.config.seconds),components:[cancelButton(job)]});
     }}).catch(error=>{if(!job.abort.signal.aborted)console.error('キュー:',error.name);})
       .finally(()=>{if(pending.get(job.userId)===job)pending.delete(job.userId);});
   } catch (error) {
-    if(route.target==='vc' && [DiscordError.UnknownInteraction,DiscordError.InteractionHasAlreadyBeenAcknowledged].includes(error?.code)){
+    if([DiscordError.UnknownInteraction,DiscordError.InteractionHasAlreadyBeenAcknowledged].includes(error?.code)){
       const elapsedMs=vcAckStarted===undefined?null:Math.round(performance.now()-vcAckStarted);
       const ageMs=Number.isFinite(interaction.createdTimestamp)?Math.max(0,Date.now()-interaction.createdTimestamp):null;
-      console.warn('VC操作:',JSON.stringify({phase:vcPhase,code:error.code,ageMs,elapsedMs}));
+      console.warn(route.target==='vc'?'VC操作:':'操作応答:',JSON.stringify({...(route.target==='vc'?{phase:vcPhase}:{feature:route.namespace}),code:error.code,ageMs,elapsedMs}));
       return;
     }
     const content = error instanceof EntryError ? error.message : '操作に失敗しました。設定や権限を確認してください。';
@@ -286,7 +287,7 @@ async function interaction(interaction) {
     else await quiet(() => interaction.reply({...payload('✧  確認してください',content,{state:'error',components,feature:themeForNamespace(route.namespace)}),flags:MessageFlags.Ephemeral}));
     const source=route.namespace;
     console.error('操作:',error.code ?? error.name,'機能:',source);
-  }finally{finishActivity();}
+  }finally{finishTiming();finishActivity();}
 }
 function message(message){if(ready&&!stopping&&message.guildId===guild.id){backupReader?.onMessage(message);void chatDice?.onMessage(message);}}
 function revalidate(){void backupReader?.revalidate();}
@@ -320,6 +321,6 @@ return {
  voiceBusy:()=>!!backupReader?.active||pending.size>0||queue.size>0,
  busy:()=>updateBusy({pending:pending.size,accounts:gameWallets.accounts.values(),sessions:[blackjack?.sessions,rps?.sessions,four?.sessions,chipTools?.work]})||!!backupReader?.active||scheduleHub?.busy===true,
  freeze(){stopping=true;ready=false;stopScheduleRefresh();banner?.close();imageWorkshop?.close();void backupReader?.close();for(const job of pending.values())job.abort.abort();},
- async drain(){await backupReader?.close();await Promise.all([settings.tail,personalReadings.tail,trpgStore.tail,scheduleStore.tail,gameWallets.tail]);},
+ async drain(){await backupReader?.close();await Promise.all([shortcuts?.tail,settings.tail,personalReadings.tail,trpgStore.tail,scheduleStore.tail,gameWallets.tail]);},
 };
 }

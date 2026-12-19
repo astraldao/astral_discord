@@ -51,7 +51,7 @@ export function createBlackjackController({guild,now=()=>Date.now(),deal=newRoun
   const current=i=>[...sessions.sessions.values()].find(x=>x.userId===i.user.id && x.channelId===i.channelId && x.expires>now());
   async function lobby(i){await acknowledge(i);await access(i);await i.editReply({...gameLobby(current(i),wallet.balance(i.user.id),casinoCurrent(i)),attachments:[]});}
   async function open(i){const reuse=await acknowledge(i);await access(i);let s=current(i);if([...sessions.sessions.values()].some(x=>x.userId===i.user.id&&x.busy))throw new GameError('前の操作を処理中です。');if(s){await send(s,i,undefined,reuse);return;}if(wallet.hasActiveBlackjack(i.user.id))throw new GameError('進行中のブラックジャックを元のチャンネルで終了してください。');s=sessions.create(i.user.id);Object.assign(s,{channelId:i.channelId,game:{phase:'ready'},bet:10,turn:0,round:1,stats:{win:0,lose:0,draw:0},busy:true});try{await send(s,i,undefined,reuse);}finally{s.busy=false;}}
-  return {sessions,wallet,open,lobby,async handle(i){let s,locked=false,authorized=false,reuse=false;
+  return {sessions,wallet,open,lobby,current,async handle(i){let s,locked=false,authorized=false,reuse=false;
     try{
       if(i.customId==='game:open'){await lobby(i);return;}
       if(i.customId==='game:account'){await acknowledge(i);await access(i);if(i.values?.length!==1||!['wallet','transfer'].includes(i.values[0]))throw new GameError('チップの操作を選び直してください。');const openAccount=i.values[0]==='wallet'?openWallet:openTransfer;if(!openAccount)throw new GameError('メニューからチップの操作を開き直してください。');await openAccount(i);return;}

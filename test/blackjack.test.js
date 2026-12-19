@@ -1,3 +1,4 @@
+import {commandChoices} from '../src/command-search.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MessageFlags} from 'discord.js';
@@ -42,7 +43,7 @@ test('revoked channel access and invalid actions do not mutate a hand',async()=>
   const {c,s,allow}=await fixture(),before=structuredClone(s.game);allow(false);const revoked=interaction(`bj:${s.id}:1:hit`);await c.handle(revoked);assert.deepEqual(s.game,before);assert.ok(!JSON.stringify(revoked.replies).includes('♠10'));allow(true);await c.handle(interaction(`bj:${s.id}:1:unknown`));assert.deepEqual(s.game,before);assert.equal(s.turn,1);
 });
 test('opening the command resumes that user’s game and the command remains public',async()=>{
-  const {c,s}=await fixture();await c.open(interaction('unused','other'));assert.equal(c.sessions.sessions.size,2);await c.open(interaction());assert.equal(c.sessions.sessions.size,2);await c.handle(interaction(`bj:${s.id}:1:hit`));assert.equal(s.turn,2);await c.open(interaction());assert.equal(s.turn,2);const command=commands().find(x=>x.name==='menu').toJSON();assert.equal(command.default_member_permissions,undefined);assert.ok(command.options[0].choices.some(c=>c.value==='game'));
+  const {c,s}=await fixture();await c.open(interaction('unused','other'));assert.equal(c.sessions.sessions.size,2);await c.open(interaction());assert.equal(c.sessions.sessions.size,2);await c.handle(interaction(`bj:${s.id}:1:hit`));assert.equal(s.turn,2);await c.open(interaction());assert.equal(s.turn,2);const command=commands().find(x=>x.name==='menu').toJSON();assert.equal(command.default_member_permissions,undefined);assert.ok(command.options[0].autocomplete&&commandChoices('menu').some(c=>c.value==='game'));
 });
 
 test('rules open in a separate private reply and returning does not draw or record',async()=>{

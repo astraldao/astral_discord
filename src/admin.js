@@ -11,40 +11,44 @@ import {diagnosticsScreen,diagnosticsHelpScreen,diagnosticActions,diagnosticTabs
 import {jevDiagnosticsScreen,safeJevProbe} from './jev-diagnostics.js';
 import {diceMessagePreview} from './roll-route.js';
 import {safeDiceJudgeState} from './beatapi-dice.js';
-import {validateSettings} from './settings.js';
+import {validateSettings,SettingsError} from './settings.js';
+import {commandChoices} from './command-search.js';
+import {homeShortcuts,fitHomeLabels} from './shortcuts.js';
+import {createShortcutEditor,editShortcutsButton,isShortcutControl} from './shortcut-ui.js';
+class AdminError extends Error{}
 const {payload}=themed('admin');
 
 export function changeSettings(c,action,value) {
   if(action==='lobby') {
-    if(c.targetIds.includes(value))throw new Error('行き先から削除してからロビーに設定してください。');
+    if(c.targetIds.includes(value))throw new AdminError('行き先から削除してからロビーに設定してください。');
     c.lobbyId=value;
   } else if(action==='add') {
-    if(value===c.lobbyId)throw new Error('ロビーを行き先にはできません。');
-    if(c.targetIds.includes(value))throw new Error('そのVCはすでに登録されています。');
+    if(value===c.lobbyId)throw new AdminError('ロビーを行き先にはできません。');
+    if(c.targetIds.includes(value))throw new AdminError('そのVCはすでに登録されています。');
     c.targetIds.push(value);
   } else if(action==='remove') {
-    if(!c.targetIds.includes(value))throw new Error('そのVCは登録されていません。');
+    if(!c.targetIds.includes(value))throw new AdminError('そのVCは登録されていません。');
     c.targetIds=c.targetIds.filter(id=>id!==value);
   } else if(action==='seconds' || action==='volume') {
-    if(!/^\d+$/.test(value))throw new Error('整数を入力してください。待機は3〜15秒、音量は10〜60%です。');
+    if(!/^\d+$/.test(value))throw new AdminError('整数を入力してください。待機は3〜15秒、音量は10〜60%です。');
     c[action]=Number(value);
   } else if(action==='voice' || action==='enforce'||action==='chatDice')c[action]=value;
   else if(action==='word-add' || action==='word-remove' || action==='word-edit') {
     const surface=String(value.surface).normalize('NFKC').trim();
-    if(!surface || surface.length>32 || !/^[\p{L}\p{N} ー]+$/u.test(surface))throw new Error('単語は32文字以内の文字・数字・空白で入力してください。');
-    if(action==='word-remove' && !(c.words??[]).some(w=>w.surface.toLowerCase()===surface.toLowerCase()))throw new Error('その読み方は登録されていません。');
+    if(!surface || surface.length>32 || !/^[\p{L}\p{N} ー]+$/u.test(surface))throw new AdminError('単語は32文字以内の文字・数字・空白で入力してください。');
+    if(action==='word-remove' && !(c.words??[]).some(w=>w.surface.toLowerCase()===surface.toLowerCase()))throw new AdminError('その読み方は登録されていません。');
     if(action==='word-edit'){
-      if(!(c.words??[]).some(w=>w.surface===value.previousSurface))throw new Error('読み方が変更されました。選び直してください。');
-      if(c.words.some(w=>w.surface!==value.previousSurface && w.surface.toLowerCase()===surface.toLowerCase()))throw new Error('同じ単語が別の登録で使われています。別の単語にしてください。');
+      if(!(c.words??[]).some(w=>w.surface===value.previousSurface))throw new AdminError('読み方が変更されました。選び直してください。');
+      if(c.words.some(w=>w.surface!==value.previousSurface && w.surface.toLowerCase()===surface.toLowerCase()))throw new AdminError('同じ単語が別の登録で使われています。別の単語にしてください。');
       c.words=c.words.filter(w=>w.surface!==value.previousSurface);
     }
     c.words=(c.words??[]).filter(w=>w.surface.toLowerCase()!==surface.toLowerCase());
     if(action==='word-add' || action==='word-edit') {
       const reading=String(value.reading).normalize('NFKC').trim().replace(/[ぁ-ゖ]/g,ch=>String.fromCharCode(ch.charCodeAt(0)+0x60));
-      if(!/^[ァ-ヴー]+$/.test(reading) || reading.length>40)throw new Error('読みは40文字以内のひらがな・カタカナ・長音で入力してください。');
+      if(!/^[ァ-ヴー]+$/.test(reading) || reading.length>40)throw new AdminError('読みは40文字以内のひらがな・カタカナ・長音で入力してください。');
       c.words.push({surface,reading});
     }
-  } else throw new Error('不明な設定操作です。');
+  } else throw new AdminError('不明な設定操作です。');
   validateSettings(c);
 }
 const on=value=>value?'ON':'OFF';
@@ -71,19 +75,19 @@ export class AdminSessions {
   }
   get(id,userId){
     const s=this.sessions.get(id);
-    if(!s || s.userId!==userId || s.expires<=this.now())throw new Error('この画面は終了しています。元のパネルまたは /admin から開き直してください。');
+    if(!s || s.userId!==userId || s.expires<=this.now())throw new AdminError('この画面は終了しています。元のパネルまたは /admin から開き直してください。');
     return s;
   }
   resume(userId,channelId,accept=()=>true){
     const owned=[...this.sessions.values()].filter(s=>s.userId===userId);
-    if(owned.some(s=>s.busy))throw new Error('前の操作を処理中です。完了してから開き直してください。');
+    if(owned.some(s=>s.busy))throw new AdminError('前の操作を処理中です。完了してから開き直してください。');
     return owned.find(s=>s.expires>this.now()&&(s.originChannelId??s.channelId)===channelId&&accept(s));
   }
 }
 const row=(...components)=>new ActionRowBuilder().addComponents(...components);
 const button=(s,action,label,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId(`admin:${s.id}:${action}`).setLabel(label).setStyle(style);
 const summary=c=>`**ロビーVC** ${c.lobbyId?`<#${c.lobbyId}>`:'未設定'}\n**入室先** ${c.targetIds.length}件 · **待機** ${c.seconds}秒\n**音声告知** ${c.voice?'ON':'OFF'} · ${c.volume}%\n**直接入室** ${c.enforce?'ロビーへ戻す':'許可'}`;
-export function adminScreen(s,c,channelName=id=>id,note='') {
+export function adminScreen(s,c,channelName=id=>id,note='',{pins,matches,status}={}) {
   let title='✦  管理メニュー',description='',components=[];
   const back=()=>{
     const parent=s.view.startsWith('pick-')?['nav-vc','VC設定へ']:['vc','audio','panel'].includes(s.view)?['nav-category-voice','入室・音声へ']:['overview','diagnostics'].includes(s.view)?['nav-category-operations','運用・管理へ']:null;
@@ -97,19 +101,32 @@ export function adminScreen(s,c,channelName=id=>id,note='') {
   } else if(s.view==='home') {
     const missing=[...(!c.lobbyId?['ロビーVC']:[]),...(!c.targetIds.length?['入室先VC']:[])];
     description=missing.length?`**初期設定が必要です**\n${missing.join('・')}を「VC設定」から登録してください。`:`**ロビー** <#${c.lobbyId}> · 入室先 ${c.targetIds.length}件 · 待機 ${c.seconds}秒\n**音声告知** ${on(c.voice)} · **ダイス** ${on(c.chatDice!==false)}`;
-    description+='\n\n設定名から直接開くか、カテゴリで絞り込めます。\n手順は「全機能の操作ガイド」で確認できます。';
+    const first=homeShortcuts('admin',pins,{setup:!!missing.length}),titles={'open-runtime':'起動設定','open-updates':'バージョン管理','open-restart':'再起動の確認','open-servers':'サーバー連携','nav-overview':'現在の設定','open-schedule':'予定表'};
+    const labels=fitHomeLabels(first.map(action=>{
+      const target=adminDestinations.find(d=>d.action===action);
+      return action==='nav-vc'&&missing.length&&!pins?.length?'VC設定をはじめる':titles[action]??target.label;
+    }));
+    const quick=first.map((action,index)=>button(s,action,labels[index],index===0?ButtonStyle.Primary:ButtonStyle.Secondary));
+    const display=matches?.length?matches.map(value=>adminDestinations.find(d=>d.action===value)).filter(Boolean):adminDestinations;
+    const lines=[];
+    if(typeof status?.version==='string'&&/^\d+\.\d+\.\d+$/u.test(status.version))title=`管理メニュー · v${status.version}`;
+    if(status?.restart===true)lines.push('起動設定の反映待ち · 「Botを再起動」で確認');
+    if(status?.voiceStopped===true)lines.push('読み上げが停止 · 「動作診断」で原因を確認');
+    if(status?.speech===true)lines.push(`読み上げ ${status.paused===true?'一時停止中':'使用中'}${Number.isInteger(status.waiting)&&status.waiting>=0&&status.waiting<=8?` · 待ち ${status.waiting}/8件`:''}`);
+    if(Number.isInteger(status?.entries)&&status.entries>0&&status.entries<=20)lines.push(`入室予約 ${status.entries}件`);
+    description+='\n\n'+(lines.length?lines.join('\n'):'設定名から直接開くか、カテゴリで絞れます。');
     components=[
-      row(button(s,missing.length?'nav-vc':'open-schedule',missing.length?'VC設定をはじめる':'予定表',ButtonStyle.Primary),button(s,'open-updates','バージョン管理'),button(s,'diagnose','動作診断')),
-      row(new StringSelectMenuBuilder().setCustomId(`admin:${s.id}:destination`).setPlaceholder('設定名・目的から直接開く').addOptions(...adminDestinations.map(d=>({label:`${d.categoryLabel} / ${d.label}`,description:d.description,value:d.action})),{label:'全機能の操作ガイド',description:'準備・手順・反映のタイミングから探す',value:'nav-guides'})),
+      row(...quick),
+      row(new StringSelectMenuBuilder().setCustomId(`admin:${s.id}:destination`).setPlaceholder(matches?.length?'候補から設定を選ぶ':'設定名・目的から直接開く').addOptions(...display.map(d=>({label:`${d.categoryLabel} / ${d.label}`,description:d.description,value:d.action})),{label:'全機能の操作ガイド',description:'準備・手順・反映のタイミングから探す',value:'nav-guides'})),
       row(new StringSelectMenuBuilder().setCustomId(`admin:${s.id}:category`).setPlaceholder('カテゴリから絞って探す').addOptions(...adminCategories.map(c=>({value:c.id,label:c.label,description:c.description})))),
-      row(menuHomeButton()),
+      row(...(pins?[button(s,'nav-guides','ガイド'),editShortcutsButton('admin')]:[]),menuHomeButton()),
     ];
   } else if(s.view==='guides') {
     const selected=adminDestinations.find(d=>d.action===s.guideTopic),guide=adminGuideFor(s.guideTopic);
     title=selected?`操作ガイド / ${selected.label}`:'全機能の操作ガイド';description=adminGuideDescription(s.guideTopic);
     components=[row(new StringSelectMenuBuilder().setCustomId(`admin:${s.id}:guide-topic`).setPlaceholder('手順を確認する機能を選ぶ').addOptions(...adminDestinations.map(d=>({value:d.action,label:`${d.categoryLabel} / ${d.label}`,description:d.description,default:d.action===s.guideTopic})))),row(...(selected?[button(s,selected.action,`${selected.label}を開く`,ButtonStyle.Primary)]:[]),button(s,'home','管理メニューへ')),...(guide?[row(new ButtonBuilder().setLabel('詳しい手順を読む').setStyle(ButtonStyle.Link).setURL(`https://github.com/astraldao/astral_discord/blob/main/docs/${guide.doc}`))]:[])];
   } else if(s.view.startsWith('category-')) {
-    const category=adminCategories.find(value=>s.view===`category-${value.id}`);if(!category)throw new Error('カテゴリを選び直してください。');
+    const category=adminCategories.find(value=>s.view===`category-${value.id}`);if(!category)throw new AdminError('カテゴリを選び直してください。');
     title=`管理 / ${category.label}`;description=category.actions.map(([,label,help])=>`**${label}** · ${help}`).join('\n');
     components=[row(new StringSelectMenuBuilder().setCustomId(`admin:${s.id}:destination`).setPlaceholder(`${category.label}の操作を選ぶ`).addOptions(...category.actions.map(([value,label,description])=>({value,label,description})))),row(button(s,'nav-guides','操作ガイド'),button(s,'home','管理メニューへ'))];
   } else if(s.view==='vc') {
@@ -159,28 +176,29 @@ export function adminModal(s,kind,c) {
   else modal.addComponents(input('value',kind==='seconds'?'待機秒数（3〜15秒）':'音量（10〜60%）',2,draft??String(c[kind])));
   return modal;
 }
-export function createAdminController({settings,guild,refreshPanel,changed,pendingCount,openDensuke,openTrpg,openForum,openChips,openSchedule,openUpdates,openBanner,openRuntime,openRestart,openPerformance,openServers,diagnose,jevTest,securityScan,access=async i=>{const member=await guild.members.fetch({user:i.user.id,force:true});if(!canConfigure(member.permissions))return false;const channel=await guild.channels.fetch(i.channelId,{force:true});return channel?.permissionsFor(member)?.has(P.ViewChannel)===true;}}) {
+export function createAdminController({settings,guild,shortcuts,homeStatus=()=>null,refreshPanel,changed,pendingCount,openDensuke,openTrpg,openForum,openChips,openSchedule,openUpdates,openBanner,openRuntime,openRestart,openPerformance,openServers,diagnose,jevTest,securityScan,access=async i=>{const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels?.fetch(i.channelId,{force:true})]);return canConfigure(member.permissions)&&channel?.permissionsFor(member)?.has(P.ViewChannel)===true;}}) {
   const sessions=new AdminSessions();
-  const screen=(s,note='')=>({...(s.view==='jev-test'?jevDiagnosticsScreen(s):s.view==='diagnostics-help'?diagnosticsHelpScreen(s):s.view==='security'?securityScreen(s):s.view==='diagnostics'?diagnosticsScreen(s):adminScreen(s,settings.get(),id=>guild.channels.cache.get(id)?.name??`削除済みのVC (${id})`,note)),attachments:[]});
+  const editor=createShortcutEditor({scope:'admin',store:shortcuts,access,options:()=>{const c=settings.get();return {setup:!c.lobbyId||!c.targetIds.length};}});
+  const screen=(s,note='',matches)=>({...(s.view==='jev-test'?jevDiagnosticsScreen(s):s.view==='diagnostics-help'?diagnosticsHelpScreen(s):s.view==='security'?securityScreen(s):s.view==='diagnostics'?diagnosticsScreen(s):adminScreen(s,settings.get(),id=>guild.channels.cache.get(id)?.name??`削除済みのVC (${id})`,note,{status:s.view==='home'?homeStatus():null,pins:s.view==='home'?shortcuts?.get(s.userId,'admin'):undefined,matches})),attachments:[]});
   async function validateChannel(action,value) {
     if(!['lobby','add'].includes(action))return;
     const channel=await guild.channels.fetch(value);
-    if(channel?.type!==ChannelType.GuildVoice)throw new Error('通常のVCを選んでください。');
+    if(channel?.type!==ChannelType.GuildVoice)throw new AdminError('通常のVCを選んでください。');
     const bits=[P.ViewChannel,P.Connect,P.MoveMembers,P.SendMessages,P.EmbedLinks];
     if(action==='lobby')bits.push(P.ReadMessageHistory);
-    if(!channel.permissionsFor(guild.members.me)?.has(bits))throw new Error('Botの閲覧・接続・移動・送信・埋め込み権限を確認してください。ロビーでは履歴を読む権限も必要です。');
-    if(action==='add' && settings.get().voice && !channel.permissionsFor(guild.members.me)?.has(P.Speak))throw new Error('音声告知がONのため、Botの発言権限も必要です。');
+    if(!channel.permissionsFor(guild.members.me)?.has(bits))throw new AdminError('Botの閲覧・接続・移動・送信・埋め込み権限を確認してください。ロビーでは履歴を読む権限も必要です。');
+    if(action==='add' && settings.get().voice && !channel.permissionsFor(guild.members.me)?.has(P.Speak))throw new AdminError('音声告知がONのため、Botの発言権限も必要です。');
   }
   async function save(s,interaction,confirmed=false) {
-    const stage=s.stage;if(!stage)throw new Error('保存する変更がありません。');
+    const stage=s.stage;if(!stage)throw new AdminError('保存する変更がありません。');
     await validateChannel(stage.action,stage.value);
     await settings.update(c=>{
-      if(!confirmed && pendingCount())throw new Error('入室予約が増えました。確認画面で保存を確定してください。');
-      if(JSON.stringify(c)!==stage.base)throw new Error('別の操作で設定が変わりました。画面を戻り、変更を選び直してください。');
+      if(!confirmed && pendingCount())throw new AdminError('入室予約が増えました。確認画面で保存を確定してください。');
+      if(JSON.stringify(c)!==stage.base)throw new AdminError('別の操作で設定が変わりました。画面を戻り、変更を選び直してください。');
       changeSettings(c,stage.action,stage.value);
     },async()=>{
-      if(!await access(interaction))throw new Error('管理者権限がありません。');
-      if(sessions.get(s.id,interaction.user.id)!==s || (s.originChannelId && s.originChannelId!==interaction.channelId) || s.stage!==stage)throw new Error('元の有効な確認画面から操作してください。');
+      if(!await access(interaction))throw new AdminError('管理者権限がありません。');
+      if(sessions.get(s.id,interaction.user.id)!==s || (s.originChannelId && s.originChannelId!==interaction.channelId) || s.stage!==stage)throw new AdminError('元の有効な確認画面から操作してください。');
     });
     s.stage=null;delete s.formDraft;delete s.wordEditSurface;delete s.wordModal;changed();
     let note=`✓ 設定を保存しました。再起動は不要です。${stage.changeDescription?`\n${stage.changeDescription}`:''}`;
@@ -192,42 +210,52 @@ export function createAdminController({settings,guild,refreshPanel,changed,pendi
     try {
       const initialAction=interaction.customId?.split(':')[2];
       if(!initialAction?.startsWith('form-')&&initialAction!=='word-edit')await acknowledgePrivate(interaction);
-      if(!await access(interaction))throw new Error('管理画面は管理者専用です。');
-      let action,token,securitySelected=false;
+      if(!await access(interaction))throw new AdminError('管理画面は管理者専用です。');
+      let action,token,securitySelected=false,layout;
+      const busy=()=>[...sessions.sessions.values()].some(value=>value.userId===interaction.user.id&&value.busy);
+      if(isShortcutControl('admin',interaction.customId)){
+        if(busy())throw new AdminError('前の操作を処理中です。完了してから開き直してください。');
+        layout=await editor.handle(interaction);
+        if(!layout.home){await interaction.editReply(layout);return;}
+      }else editor.leave(interaction);
       const entry=interaction.customId?.match(/^admin:open-(section|feature):([^:]+)$/);
-      if(interaction.isChatInputCommand() || interaction.customId==='admin:open' || entry) {
+      if(interaction.isChatInputCommand() || interaction.customId==='admin:open' || entry || layout?.home) {
         if(!interaction.deferred&&!interaction.replied){if(interaction.message?.flags?.has(MessageFlags.Ephemeral))await interaction.deferUpdate();else await interaction.deferReply({flags:MessageFlags.Ephemeral});}
-        if([...sessions.sessions.values()].some(value=>value.userId===interaction.user.id&&value.busy))throw new Error('前の操作を処理中です。完了してから開き直してください。');
+        if(busy())throw new AdminError('前の操作を処理中です。完了してから開き直してください。');
         s=sessions.create(interaction.user.id);s.originChannelId=interaction.channelId;
-        if(entry?.[1]==='section'){if(!adminCategories.some(c=>c.id===entry[2]))throw new Error('カテゴリを選び直してください。');s.view=`category-${entry[2]}`;}
+        if(entry?.[1]==='section'){if(!adminCategories.some(c=>c.id===entry[2]))throw new AdminError('カテゴリを選び直してください。');s.view=`category-${entry[2]}`;}
         action=entry?.[1]==='feature'?entry[2]:interaction.isChatInputCommand()?interaction.options?.getString('操作'):null;
-        if(!action){await interaction.editReply(screen(s));return;}
-        if(!adminDestinations.some(destination=>destination.action===action))throw new Error('操作を選び直してください。');
+        if(!action){await interaction.editReply(screen(s,layout?.saved?'✓ ボタン配置を保存しました。':''));return;}
+        if(!adminDestinations.some(destination=>destination.action===action)){
+          if(!interaction.isChatInputCommand())throw new AdminError('操作を選び直してください。');
+          const matches=commandChoices('admin',action).map(c=>c.value);
+          await interaction.editReply(screen(s,matches.length?'**操作の候補**　一覧から選んでください。':'操作を特定できませんでした。下の一覧から選び直してください。',matches));return;
+        }
       }else{
-        const parts=interaction.customId.split(':');action=parts[2];token=parts[3];s=sessions.get(parts[1],interaction.user.id);if(s.originChannelId && s.originChannelId!==interaction.channelId)throw new Error('元のチャンネルから操作してください。');
+        const parts=interaction.customId.split(':');action=parts[2];token=parts[3];s=sessions.get(parts[1],interaction.user.id);if(s.originChannelId && s.originChannelId!==interaction.channelId)throw new AdminError('元のチャンネルから操作してください。');
       }
-      if(action==='security-action'){if(s.view!=='security'||!Number.isSafeInteger(s.securityUiRevision)||token!==String(s.securityUiRevision))throw new Error('最新の診断画面から選び直してください。');action=selectedAction(interaction.values,securityActions(s));securitySelected=!!action;if(!action)throw new Error('この診断画面の選択欄から選び直してください。');}
-      if(action==='diagnostics-action'){action=selectedAction(interaction.values,diagnosticActions(s));if(!action)throw new Error('この画面の操作一覧から選び直してください。');}
-      if(action==='destination'){const category=adminCategories.find(c=>s.view===`category-${c.id}`),choices=category?category.actions.map(([action])=>action):s.view==='home'?[...adminDestinations.map(d=>d.action),'nav-guides']:[];if(interaction.values?.length!==1||!choices.includes(interaction.values[0]))throw new Error('一覧から管理操作を選び直してください。');action=interaction.values[0];}
-      if(s.busy)throw new Error('前の操作を処理中です。少し待ってからお試しください。');
+      if(action==='security-action'){if(s.view!=='security'||!Number.isSafeInteger(s.securityUiRevision)||token!==String(s.securityUiRevision))throw new AdminError('最新の診断画面から選び直してください。');action=selectedAction(interaction.values,securityActions(s));securitySelected=!!action;if(!action)throw new AdminError('この診断画面の選択欄から選び直してください。');}
+      if(action==='diagnostics-action'){action=selectedAction(interaction.values,diagnosticActions(s));if(!action)throw new AdminError('この画面の操作一覧から選び直してください。');}
+      if(action==='destination'){const category=adminCategories.find(c=>s.view===`category-${c.id}`),choices=category?category.actions.map(([action])=>action):s.view==='home'?[...adminDestinations.map(d=>d.action),'nav-guides']:[];if(interaction.values?.length!==1||!choices.includes(interaction.values[0]))throw new AdminError('一覧から管理操作を選び直してください。');action=interaction.values[0];}
+      if(s.busy)throw new AdminError('前の操作を処理中です。少し待ってからお試しください。');
       s.busy=true;locked=true;
-      if(action==='measure-voice'){if(!['diagnostics','diagnostics-help'].includes(s.view)||!openPerformance)throw new Error('動作診断から処理速度の測定を開いてください。');await openPerformance(interaction);return;}
-      if(action==='open-servers'){if(!openServers)throw new Error('サーバー連携を利用できません。');await openServers(interaction);return;}
-      if(action==='open-restart'){if(!openRestart)throw new Error('再起動を利用できません。');await openRestart(interaction);return;}
-      if(action==='open-runtime'){if(!openRuntime)throw new Error('起動設定を利用できません。');await openRuntime(interaction);return;}
-      if(action==='open-banner'){if(!openBanner)throw new Error('バナー設定を利用できません。');await openBanner(interaction);return;}
-      if(action==='open-updates'){if(!openUpdates)throw new Error('バージョン管理を利用できません。');await openUpdates(interaction);return;}
-      if(action==='open-schedule'){if(!openSchedule)throw new Error('予定表を利用できません。');await openSchedule(interaction);return;}
-      if(action==='open-chips'){if(!openChips)throw new Error('チップ管理を利用できません。');await openChips(interaction);return;}
-      if(action==='open-densuke'){if(!openDensuke)throw new Error('日程調整を利用できません。');await openDensuke(interaction);return;}
-      if(action==='open-forum'){if(!openForum)throw new Error('投稿タグを利用できません。');await openForum(interaction);return;}
-      if(action==='open-trpg'){if(!openTrpg)throw new Error('卓管理を利用できません。');await openTrpg(interaction);return;}
+      if(action==='measure-voice'){if(!['diagnostics','diagnostics-help'].includes(s.view)||!openPerformance)throw new AdminError('動作診断から処理速度の測定を開いてください。');await openPerformance(interaction);return;}
+      if(action==='open-servers'){if(!openServers)throw new AdminError('サーバー連携を利用できません。');await openServers(interaction);return;}
+      if(action==='open-restart'){if(!openRestart)throw new AdminError('再起動を利用できません。');await openRestart(interaction);return;}
+      if(action==='open-runtime'){if(!openRuntime)throw new AdminError('起動設定を利用できません。');await openRuntime(interaction);return;}
+      if(action==='open-banner'){if(!openBanner)throw new AdminError('バナー設定を利用できません。');await openBanner(interaction);return;}
+      if(action==='open-updates'){if(!openUpdates)throw new AdminError('バージョン管理を利用できません。');await openUpdates(interaction);return;}
+      if(action==='open-schedule'){if(!openSchedule)throw new AdminError('予定表を利用できません。');await openSchedule(interaction);return;}
+      if(action==='open-chips'){if(!openChips)throw new AdminError('チップ管理を利用できません。');await openChips(interaction);return;}
+      if(action==='open-densuke'){if(!openDensuke)throw new AdminError('日程調整を利用できません。');await openDensuke(interaction);return;}
+      if(action==='open-forum'){if(!openForum)throw new AdminError('投稿タグを利用できません。');await openForum(interaction);return;}
+      if(action==='open-trpg'){if(!openTrpg)throw new AdminError('卓管理を利用できません。');await openTrpg(interaction);return;}
       if(action==='word-edit'){
-        const word=settings.get().words.find(w=>w.surface===interaction.values?.[0]);if(!word)throw new Error('読み方を選び直してください。');
+        const word=settings.get().words.find(w=>w.surface===interaction.values?.[0]);if(!word)throw new AdminError('読み方を選び直してください。');
         s.formDraft={kind:'word',value:{...word}};s.wordEditSurface=word.surface;s.view='words';await interaction.showModal(adminModal(s,'word',settings.get()));return;
       }
       if(action==='form-jev-preview'){
-        if(s.view!=='jev-test'||!token||s.jevToken!==token||!jevTest)throw new Error('最新のJev画面から文章を確認してください。');
+        if(s.view!=='jev-test'||!token||s.jevToken!==token||!jevTest)throw new AdminError('最新のJev画面から文章を確認してください。');
         s.jevFormToken=randomUUID().slice(0,12);
         const input=new TextInputBuilder().setCustomId('value').setLabel('ダイスの投稿例（Jevには送りません）').setStyle(TextInputStyle.Paragraph).setPlaceholder('例　1d10ふってもらってもいい？').setMaxLength(256).setRequired(true);
         await interaction.showModal(new ModalBuilder().setTitle('文章を確認（無料）').setCustomId(`admin:${s.id}:submit-jev-preview:${s.jevFormToken}`).addComponents(row(input)));
@@ -236,38 +264,38 @@ export function createAdminController({settings,guild,refreshPanel,changed,pendi
       if(action==='form-new-word'){delete s.formDraft;delete s.wordEditSurface;await interaction.showModal(adminModal(s,'word',settings.get()));return;}
       if(action.startsWith('form-')) {await interaction.showModal(adminModal(s,action.slice(5),settings.get()));return;}
       if(!interaction.deferred&&!interaction.replied){if(interaction.isModalSubmit() && !interaction.message)await interaction.deferReply({flags:MessageFlags.Ephemeral});else await interaction.deferUpdate();}
-      if(!await access(interaction))throw new Error('管理者権限がありません。');sessions.get(s.id,s.userId);
+      if(!await access(interaction))throw new AdminError('管理者権限がありません。');sessions.get(s.id,s.userId);
       let note='',securityDownload;
       if(action==='guide-topic'){
-        if(s.view!=='guides'||interaction.values?.length!==1||!adminGuideFor(interaction.values[0]))throw new Error('操作ガイドの一覧から選び直してください。');s.guideTopic=interaction.values[0];
+        if(s.view!=='guides'||interaction.values?.length!==1||!adminGuideFor(interaction.values[0]))throw new AdminError('操作ガイドの一覧から選び直してください。');s.guideTopic=interaction.values[0];
       }else if(action==='category'){
-        if(interaction.values?.length!==1||!adminCategories.some(c=>c.id===interaction.values[0]))throw new Error('カテゴリを選び直してください。');
+        if(interaction.values?.length!==1||!adminCategories.some(c=>c.id===interaction.values[0]))throw new AdminError('カテゴリを選び直してください。');
         s.stage=null;delete s.formDraft;delete s.wordEditSurface;delete s.wordModal;s.view=`category-${interaction.values[0]}`;s.page=0;
       }else if(action==='home' || action.startsWith('nav-') || action.startsWith('pick-')) {s.stage=null;delete s.formDraft;delete s.wordEditSurface;delete s.wordModal;s.view=action==='home'?'home':action.startsWith('nav-')?action.slice(4):action;s.page=0;}
       else if(action==='open-security'){s.stage=null;s.view='security';s.page=0;s.security=securityScan?.snapshot()??null;s.securityView='summary';s.securityDetail=null;}
       else if(action==='security-run'){
-        if(s.view!=='security'||!securityScan)throw new Error('脆弱性診断を開き直してください。');sessions.get(s.id,s.userId);
-        const result=await securityScan.run();if(!await access(interaction))throw new Error('管理者権限がありません。');sessions.get(s.id,s.userId);s.security=result;s.page=0;s.securityView='summary';s.securityDetail=null;
+        if(s.view!=='security'||!securityScan)throw new AdminError('脆弱性診断を開き直してください。');sessions.get(s.id,s.userId);
+        const result=await securityScan.run();if(!await access(interaction))throw new AdminError('管理者権限がありません。');sessions.get(s.id,s.userId);s.security=result;s.page=0;s.securityView='summary';s.securityDetail=null;
       }
       else if(action==='security-summary'||action==='security-help'||action.startsWith('security-filter-')||action.startsWith('security-finding-')){
-        if(s.view!=='security'||!securitySelected)throw new Error('脆弱性診断から選び直してください。');
-        if(action.startsWith('security-filter-')){const scope=action.slice('security-filter-'.length);if(s.security?.status!=='complete'||!Object.hasOwn(securityScopes,scope))throw new Error('診断結果から対象を選び直してください。');s.securityScope=scope;s.page=0;s.securityDetail=null;s.securityView='summary';}
-        else if(action.startsWith('security-finding-')){const index=action.slice('security-finding-'.length),findings=securityFindings(s);if(s.security?.status!=='complete'||!/^(0|[1-9]\d*)$/u.test(index)||Number(index)<s.page*3||Number(index)>=s.page*3+3||!findings[Number(index)])throw new Error('一覧に表示された勧告を選んでください。');s.securityDetail=findings[Number(index)].id;s.securityDetailPage=0;s.securityView='detail';}
+        if(s.view!=='security'||!securitySelected)throw new AdminError('脆弱性診断から選び直してください。');
+        if(action.startsWith('security-filter-')){const scope=action.slice('security-filter-'.length);if(s.security?.status!=='complete'||!Object.hasOwn(securityScopes,scope))throw new AdminError('診断結果から対象を選び直してください。');s.securityScope=scope;s.page=0;s.securityDetail=null;s.securityView='summary';}
+        else if(action.startsWith('security-finding-')){const index=action.slice('security-finding-'.length),findings=securityFindings(s);if(s.security?.status!=='complete'||!/^(0|[1-9]\d*)$/u.test(index)||Number(index)<s.page*3||Number(index)>=s.page*3+3||!findings[Number(index)])throw new AdminError('一覧に表示された勧告を選んでください。');s.securityDetail=findings[Number(index)].id;s.securityDetailPage=0;s.securityView='detail';}
         else{s.securityView=action==='security-help'?'help':'summary';s.securityDetail=null;}
       }
-      else if(action==='security-scope'){if(s.view!=='security'||s.security?.status!=='complete'||interaction.values?.length!==1||!Object.hasOwn(securityScopes,interaction.values[0]))throw new Error('診断結果から対象を選び直してください。');s.securityScope=interaction.values[0];s.page=0;s.securityDetail=null;s.securityView='summary';}
-      else if(action==='security-export'){if(s.view!=='security')throw new Error('脆弱性診断から保存してください。');securityDownload=securityReport(s.security);}
+      else if(action==='security-scope'){if(s.view!=='security'||s.security?.status!=='complete'||interaction.values?.length!==1||!Object.hasOwn(securityScopes,interaction.values[0]))throw new AdminError('診断結果から対象を選び直してください。');s.securityScope=interaction.values[0];s.page=0;s.securityDetail=null;s.securityView='summary';}
+      else if(action==='security-export'){if(s.view!=='security')throw new AdminError('脆弱性診断から保存してください。');securityDownload=securityReport(s.security);}
       else if(action==='security-prev'||action==='security-next'){
-        if(s.view!=='security'||s.security?.status!=='complete'||s.securityView==='help')throw new Error('脆弱性診断を開き直してください。');
+        if(s.view!=='security'||s.security?.status!=='complete'||s.securityView==='help')throw new AdminError('脆弱性診断を開き直してください。');
         const key=s.securityDetail?'securityDetailPage':'page';s[key]=(s[key]??0)+(action==='security-prev'?-1:1);
       }
       else if(action==='open-jev'){
-        if(s.view!=='diagnostics'||!s.diagnostics||!jevTest)throw new Error('動作診断からJevの接続試験を開いてください。');
+        if(s.view!=='diagnostics'||!s.diagnostics||!jevTest)throw new AdminError('動作診断からJevの接続試験を開いてください。');
         s.jevConfig=safeDiceJudgeState(jevTest.snapshot());s.jevToken=randomUUID().slice(0,12);s.jevResult=null;s.view='jev-test';
         delete s.jevFormToken;delete s.jevPreview;
       }
       else if(action==='submit-jev-preview'){
-        if(!interaction.isModalSubmit()||s.view!=='jev-test'||!token||s.jevFormToken!==token||!jevTest)throw new Error('最新のJev画面から文章を確認してください。');
+        if(!interaction.isModalSubmit()||s.view!=='jev-test'||!token||s.jevFormToken!==token||!jevTest)throw new AdminError('最新のJev画面から文章を確認してください。');
         delete s.jevFormToken;
         s.jevToken=randomUUID().slice(0,12);
         s.jevPreview=diceMessagePreview(interaction.fields.getTextInputValue('value'));
@@ -278,26 +306,26 @@ export function createAdminController({settings,guild,refreshPanel,changed,pendi
         }
       }
       else if(action==='jev-run'){
-        if(s.view!=='jev-test'||!token||s.jevToken!==token||!jevTest)throw new Error('最新のJev接続試験から操作してください。');
+        if(s.view!=='jev-test'||!token||s.jevToken!==token||!jevTest)throw new AdminError('最新のJev接続試験から操作してください。');
         const runToken=randomUUID().slice(0,12);s.jevToken=runToken;
         delete s.jevFormToken;delete s.jevPreview;
         const beforeRequest=async()=>{try{const authorized=await access(interaction);return authorized&&sessions.get(s.id,s.userId)===s&&s.view==='jev-test'&&s.jevToken===runToken&&(!s.originChannelId||s.originChannelId===interaction.channelId);}catch{return false;}};
         const result=await jevTest.probe({beforeRequest});
-        if(!await beforeRequest())throw new Error('画面の期限または管理者権限が変わりました。/admin から開き直してください。');
+        if(!await beforeRequest())throw new AdminError('画面の期限または管理者権限が変わりました。/admin から開き直してください。');
         s.jevResult=safeJevProbe(result);s.jevConfig=safeDiceJudgeState(jevTest.snapshot());if(s.diagnostics?.dice)s.diagnostics.dice.judge=s.jevConfig;
       }
       else if(action==='diagnostics-issues'){
-        if(!diagnosticActions(s).some(option=>option.value===action))throw new Error('動作診断の選択欄から表示を選んでください。');
+        if(!diagnosticActions(s).some(option=>option.value===action))throw new AdminError('動作診断の選択欄から表示を選んでください。');
         s.diagnosticTab='channels';s.issuesOnly=true;s.page=0;
       }
       else if(action.startsWith('diagnostics-tab-')){
-        const tab=action.slice('diagnostics-tab-'.length);if(s.view!=='diagnostics'||!s.diagnostics||!Object.hasOwn(diagnosticTabs,tab))throw new Error('動作診断の選択欄から表示を選んでください。');s.diagnosticTab=tab;delete s.issuesOnly;s.page=0;
+        const tab=action.slice('diagnostics-tab-'.length);if(s.view!=='diagnostics'||!s.diagnostics||!Object.hasOwn(diagnosticTabs,tab))throw new AdminError('動作診断の選択欄から表示を選んでください。');s.diagnosticTab=tab;delete s.issuesOnly;s.page=0;
       }
       else if(action==='diagnostics-prev'||action==='diagnostics-next'){
-        if(s.view!=='diagnostics'||s.diagnosticTab!=='channels'||!s.diagnostics)throw new Error('VC・権限の一覧から操作してください。');s.page+=action==='diagnostics-prev'?-1:1;
+        if(s.view!=='diagnostics'||s.diagnosticTab!=='channels'||!s.diagnostics)throw new AdminError('VC・権限の一覧から操作してください。');s.page+=action==='diagnostics-prev'?-1:1;
       }
-      else if(action==='diagnostics-help'){if(s.view!=='diagnostics'||!s.diagnostics)throw new Error('動作診断から対処の手順を開いてください。');s.view='diagnostics-help';}
-      else if(action==='diagnose'){if(!diagnose)throw new Error('診断を利用できません。');const result=await diagnose();sessions.get(s.id,s.userId);if(!await access(interaction))throw new Error('管理者権限がありません。');if(!['diagnostics','diagnostics-help'].includes(s.view)){delete s.diagnosticTab;delete s.issuesOnly;s.page=0;}
+      else if(action==='diagnostics-help'){if(s.view!=='diagnostics'||!s.diagnostics)throw new AdminError('動作診断から対処の手順を開いてください。');s.view='diagnostics-help';}
+      else if(action==='diagnose'){if(!diagnose)throw new AdminError('診断を利用できません。');const result=await diagnose();sessions.get(s.id,s.userId);if(!await access(interaction))throw new AdminError('管理者権限がありません。');if(!['diagnostics','diagnostics-help'].includes(s.view)){delete s.diagnosticTab;delete s.issuesOnly;s.page=0;}
         s.diagnostics=result;s.view='diagnostics';}
       else if(action.endsWith('-prev') || action.endsWith('-next'))s.page+=action.endsWith('-prev')?-1:1;
       else if(action==='install-panel'){await refreshPanel(true);note='✓ パネルを設置・更新しました。';}
@@ -310,21 +338,21 @@ export function createAdminController({settings,guild,refreshPanel,changed,pendi
         else if(action==='toggle-enforce'){operation='enforce';value=!c.enforce;description=`直接入室を **${value?'検出後ロビーへ戻す':'許可する'}** に変更`;}
         else if(action==='word-remove'){value={surface:interaction.values[0]};description=`読み方 **${text(value.surface)}** を削除`;}
         else if(action.startsWith('submit-')) {
-          const kind=action.slice(7);if(kind==='word' && s.wordModal){if(token!==s.wordModal.token)throw new Error('最新の読み方フォームから操作してください。');if(s.wordModal.previousSurface && JSON.stringify(c.words.find(w=>w.surface===s.wordModal.previousSurface))!==s.wordModal.revision)throw new Error('読み方が変更されました。選び直して編集してください。');}operation=kind==='word'?'word-add':kind;
+          const kind=action.slice(7);if(kind==='word' && s.wordModal){if(token!==s.wordModal.token)throw new AdminError('最新の読み方フォームから操作してください。');if(s.wordModal.previousSurface && JSON.stringify(c.words.find(w=>w.surface===s.wordModal.previousSurface))!==s.wordModal.revision)throw new AdminError('読み方が変更されました。選び直して編集してください。');}operation=kind==='word'?'word-add':kind;
           value=kind==='word'?{surface:interaction.fields.getTextInputValue('surface'),reading:interaction.fields.getTextInputValue('reading')}:interaction.fields.getTextInputValue('value');
           if(kind==='word' && s.wordEditSurface){operation='word-edit';value.previousSurface=s.wordEditSurface;}
           s.formDraft={kind,value};
           description=kind==='word'?`**${text(value.surface)}** → ${text(value.reading)}`:`**${kind==='seconds'?'待機秒数':'音量'}** ${c[kind]} → ${text(value)}${kind==='seconds'?'秒':'%'}`;
-        } else throw new Error('不明な操作です。 /admin で開き直してください。');
+        } else throw new AdminError('不明な操作です。 /admin で開き直してください。');
         await validateChannel(operation,value);changeSettings(structuredClone(c),operation,value);
         description=settingChangeDescription(c,operation,value);s.stage={action:operation,value,base:JSON.stringify(c),description,changeDescription:description};
         if(pendingCount() || ['lobby','remove','word-remove'].includes(operation))s.stage.description+=`\n\n現在の入室予約：${pendingCount()}件`;else note=await save(s,interaction);
       }
       if(s.view==='security')sessions.get(s.id,s.userId);
-      if(securityDownload){if(!await access(interaction))throw new Error('管理者権限がありません。');sessions.get(s.id,s.userId);}
+      if(securityDownload){if(!await access(interaction))throw new AdminError('管理者権限がありません。');sessions.get(s.id,s.userId);}
       const message=screen(s,note);if(securityDownload)message.files=[new AttachmentBuilder(securityDownload,{name:'astral-security-report.json'})];await interaction.editReply(message);
     } catch(error) {
-      const note=`操作できませんでした：${text(error.message)}`;
+      const note=error instanceof AdminError||error instanceof SettingsError?`**操作できませんでした**\n${text(error.message)}`:'操作を完了できませんでした。現在の設定と権限を確認してください。';
       const recovery=s?[row(button(s,'home','管理メニューへ'),...(s.formDraft?[button(s,`form-${s.formDraft.kind}`,'入力を修正')]:s.view==='diagnostics'?[button(s,'diagnose','診断をやり直す')]:[]))]:[];
       if(interaction.deferred || interaction.replied)await interaction.editReply({...payload('✧  管理画面',note,{state:'error',components:recovery}),attachments:[]});
       else await interaction.reply({...payload('✧  管理画面',note),flags:MessageFlags.Ephemeral,attachments:[]});

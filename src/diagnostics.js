@@ -1,3 +1,4 @@
+import {safeInteractionTiming,interactionSummary} from './interaction-timing.js';
 import {actionPicker} from './compact-controls.js';
 import {safeDiceJudgeState,diceJudgeSummary} from './beatapi-dice.js';
 import {stat,readdir} from 'node:fs/promises';
@@ -39,7 +40,7 @@ function playbackSummary(stats){
   }
   return lines.join('\n')+'\n';
 }
-export function createDiagnostics({settings,guild,version,pendingCount,components=()=>voiceComponents(),backupState=()=>({enabled:false,active:false}),diceState=()=>null,capacity=systemCapacity}){
+export function createDiagnostics({settings,guild,version,pendingCount,components=()=>voiceComponents(),interactionTiming=()=>null,backupState=()=>({enabled:false,active:false}),diceState=()=>null,capacity=systemCapacity}){
   return async()=>{
     const c=settings.get(),[voice,spec,fresh,bot]=await Promise.all([components(),capacity(),guild.channels.fetch(),guild.members.fetchMe({force:true})]);
     const ids=[...(c.lobbyId?[c.lobbyId]:[]),...c.targetIds];
@@ -52,10 +53,11 @@ export function createDiagnostics({settings,guild,version,pendingCount,component
     });
     // A whitelist, never environment variables, raw exceptions, TXT or email.
     const backup=backupState(),dice=diceState(),judge=safeDiceJudgeState(dice?.judge),lastFailure=safeBackupFailure(backup.lastFailure),stats=playbackStats(backup);
-    return {checkedAt:Date.now(),version,node:process.version,uptime:Math.floor(process.uptime()/60),pending:pendingCount(),...(dice?{dice:{enabled:dice.enabled===true,fullContent:dice.fullContent===true,...(judge?{judge}:{})}}:{}),voiceEnabled:c.voice,voice,channels,capacity:spec,backup:{enabled:backup.enabled===true,active:backup.active===true,...(lastFailure?{lastFailure}:{}),...(stats?{stats}:{})}};
+    const timing=safeInteractionTiming(interactionTiming());
+    return {checkedAt:Date.now(),...(timing?{timing}:{}),version,node:process.version,uptime:Math.floor(process.uptime()/60),pending:pendingCount(),...(dice?{dice:{enabled:dice.enabled===true,fullContent:dice.fullContent===true,...(judge?{judge}:{})}}:{}),voiceEnabled:c.voice,voice,channels,capacity:spec,backup:{enabled:backup.enabled===true,active:backup.active===true,...(lastFailure?{lastFailure}:{}),...(stats?{stats}:{})}};
   };
 }
-export const diagnosticTabs={overview:'概要',audio:'音声・読み上げ',dice:'ダイス・Jev',channels:'VC・権限',capacity:'実行環境'};
+export const diagnosticTabs={overview:'概要',audio:'音声・読み上げ',dice:'ダイス・Jev',channels:'VC・権限',capacity:'実行環境',response:'操作の応答時間'};
 const voiceLabels={python:'Python実行ファイル',runtime:'音声ランタイム',model:'ずんだもんモデル',dictionary:'日本語辞書'};
 const needsCheck=c=>c.status!=='必要な権限あり';
 const judgeHelp={
@@ -78,6 +80,8 @@ export function diagnosticsScreen(s){
   const d=s.diagnostics;if(!d)throw new Error('診断を開き直してください。');
   const tab=Object.hasOwn(diagnosticTabs,s.diagnosticTab)?s.diagnosticTab:'overview',missing=Object.keys(voiceLabels).filter(key=>!d.voice[key]),channels=d.channels.filter(needsCheck),judge=safeDiceJudgeState(d.dice?.judge);
   const issues=[...(!d.channels.length?['VCが未設定です']:channels.length?[`VC・権限 ${channels.length}件を確認してください`]:[]),...(missing.length&&(d.voiceEnabled||d.backup?.enabled)?[`音声の構成要素 ${missing.length}項目が未確認です`]:[]),...(d.backup?.lastFailure?['読み上げの直前の停止理由を確認できます']:[]),...(judgeHelp[judge?.usage?.blockedBy??judge?.last]?['Jevの直前の状態を確認してください']:[])];
+  const timing=safeInteractionTiming(d.timing);
+  if(timing?.failed)issues.push(`操作の応答エラー ${timing.failed}件 · 「操作の応答時間」で確認できます`);
   const shown=s.issuesOnly?channels:d.channels;
   const pages=tab==='channels'?Math.max(1,Math.ceil(shown.length/5)):1;s.page=Math.max(0,Math.min(s.page??0,pages-1));
   let body=`${d.checkedAt?`確認 <t:${Math.floor(d.checkedAt/1000)}:R> · `:''}Bot v${d.version}\n\n`,state='normal';
@@ -87,6 +91,8 @@ export function diagnosticsScreen(s){
     body+=`**音声告知** ${d.voiceEnabled?'ON':'OFF'}\n${Object.entries(voiceLabels).map(([key,label])=>`${d.voice[key]?'✓':'?'} ${label} · ${d.voice[key]?'確認済み':'未確認・不足'}`).join('\n')}\n\n${d.backup?`**バックアップ読み上げ**\n起動設定 ${d.backup.enabled?'ON':'OFF'} · ${d.backup.active?'使用中':'停止中'}\n${playbackSummary(d.backup.stats)}${d.backup.active?'操作は /menu → 読み上げ から。':d.backup.enabled?'VCに参加し、読みたいチャンネルで /menu → 読み上げ → 開始。':'有効化は音声設定の手順から確認できます。'}\n\n`:''}${d.backup?.lastFailure?`**直前の停止**\n${backupFailureSummary(d.backup.lastFailure)}\n\n`:''}ファイルの存在の確認結果です。PythonをPATHから使う場合は未確認と表示されます。合成・変換の処理速度は「速度を測る」から確認できます。VC接続・再生試験は含みません。`;state=d.backup?.lastFailure?'warning':'normal';
   }else if(tab==='dice'){
     body+=d.dice?`**チャットダイス** ${d.dice.enabled?'ON':'OFF'}\n${d.dice.fullContent?'通常投稿に対応しています。':'Botメンション付き投稿に対応。通常投稿を使うにはPortalでMessage Content Intentを有効にして再起動します。'}\n\n${judge?diceJudgeSummary(judge):'Jevの状態は未確認です。'}\n\n「Jevを試す」で文章の確認（無料）と接続試験（有料）ができます。`:'ダイスの状態は未確認です。';
+  }else if(tab==='response'){
+    state=timing?.failed?'warning':'normal';body+=interactionSummary(timing);
   }else if(tab==='channels'){
     state=channels.length?'warning':'normal';
     body+=`**${s.issuesOnly?'要確認のVC':'設定済みVC'} ${shown.length}件** · ${s.page+1}/${pages}ページ\n必要な権限あり ${d.channels.length-channels.length}件 · 要確認 ${channels.length}件\n\n${shown.slice(s.page*5,s.page*5+5).map(c=>`**${c.lobby?'ロビー':'入室先'}** <#${c.id}>\n${c.status}`).join('\n\n')||(s.issuesOnly&&d.channels.length?'要確認のVCはありません。': 'VC設定でロビーと入室先を登録してください。')}\n\n${s.issuesOnly?'「VC・権限」で全件を表示します。':'VCへの接続試験は行いません。'}`;

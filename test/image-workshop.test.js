@@ -1,3 +1,4 @@
+import {commandChoices} from '../src/command-search.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
@@ -73,7 +74,7 @@ function fixture(t,extra={}){
 }
 test('workshop is an existing-menu destination, and opening never fetches or converts an image',async t=>{
   const f=fixture(t),i=await f.open(),s=f.session();assert.equal(f.c.sessions.size,1);assert.deepEqual(f.counts(),{reads:0,converts:0});assert.equal(i.result.files,undefined);assert.ok(i.result.components.length<=5);
-  const menu=commands()[0].toJSON();assert.ok(menu.options[0].choices.some(c=>c.value==='workshop'));let opened=0;const hub=createMainMenu({access:async()=>({admin:false}),openWorkshop:async()=>opened++});await hub.handle({...f.event('menu:workshop'),options:{getString:()=>null}});assert.equal(opened,1);assert.equal(s.input,null);
+  const menu=commands()[0].toJSON();assert.ok(menu.options[0].autocomplete&&commandChoices('menu').some(c=>c.value==='workshop'));let opened=0;const hub=createMainMenu({access:async()=>({admin:false}),openWorkshop:async()=>opened++});await hub.handle({...f.event('menu:workshop'),options:{getString:()=>null}});assert.equal(opened,1);assert.equal(s.input,null);
 });
 test('file picker acknowledges immediately, upload requires a fresh permitted session, and creation is explicit',async t=>{
   let checkCount=0;const f=fixture(t,{access:async()=>{checkCount++;return true;}});await f.open();const s=f.session(),checks=checkCount,modal=f.click(s,'upload');await f.c.handle(modal);assert.equal(checkCount,checks);assert.ok(modal.modal);assert.equal(modal.deferred,undefined);

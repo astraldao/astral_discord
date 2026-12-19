@@ -1,3 +1,4 @@
+import {commandChoices} from '../src/command-search.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MessageFlags,PermissionFlagsBits as P} from 'discord.js';
@@ -12,7 +13,8 @@ const config={lobbyId:'lobby',targetIds:['target'],seconds:5,volume:30,voice:tru
 function interaction(action){return {user:{id:'owner'},channelId:'channel',options:{getString:key=>{assert.equal(key,'操作');return action;}},acks:[],isChatInputCommand:()=>true,isModalSubmit:()=>false,async deferReply(p){this.deferred=true;this.acks.push(p);},async deferUpdate(){assert.fail('already acknowledged');},async editReply(p){this.result=p;},async reply(p){this.result=p;}};}
 function controller(extra={}){return createAdminController({settings:{get:()=>structuredClone(config),update:()=>assert.fail('navigation must not write')},guild:{channels:{cache:new Map()}},access:async()=>true,changed:()=>assert.fail('navigation must not cancel reservations'),pendingCount:()=>2,...extra});}
 test('every direct admin choice opens its exact destination once without changing settings',async()=>{
-  const choices=commands().find(c=>c.name==='admin').toJSON().options[0].choices;
+  assert.equal(commands().find(c=>c.name==='admin').toJSON().options[0].autocomplete,true);
+  const choices=commandChoices('admin');
   assert.equal(new Set(choices.map(c=>c.value)).size,16);
   assert.deepEqual(choices.map(c=>c.value),adminDestinations.map(d=>d.action));
   for(const d of adminDestinations){

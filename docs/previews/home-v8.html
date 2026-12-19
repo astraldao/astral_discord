@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v8.0　自分のメニューと応答時間 · ASTRAL</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:"Noto Sans CJK JP",sans-serif;background:#eef0f5;color:#242934}
+main{max-width:1140px;margin:auto;padding:40px 24px}header{padding:0 0 24px;border-bottom:2px solid #222c45}
+h1,h2,h3,p{margin:0}h1{font-size:28px;letter-spacing:.04em}h2{font-size:19px}header b{font-size:12px;color:#424dad;letter-spacing:.14em}
+p{font-size:14px;line-height:1.7;color:#535e76;margin-top:6px}section{padding:24px 0;border-bottom:1px solid #c6cbd8}.caption{margin-bottom:16px}
+.surfaces{display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr);gap:18px}
+.surface{padding:22px 20px 26px 54px;background:white;border-radius:12px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.pc{background:#2b2d31;color:#e1e4ea}.pc article{background:#242529;border-color:#393b43}
+article{padding:14px 16px 11px;border:1px solid #e1e4eb;border-left:4px solid;border-radius:6px;background:#f7f8fa;white-space:pre-line;max-width:520px}
+h3{font-size:16px;margin-bottom:7px}code{background:#757d9728;border-radius:3px;padding:1px 4px}footer{font-size:11px;margin-top:12px;opacity:.84}
+.fields{display:flex;flex-wrap:wrap;gap:10px}.field{width:100%;margin-top:8px}.pc .pair{flex:1 1 40%}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;max-width:520px}
+.button,.picker{display:flex;align-items:center;min-height:34px;border-radius:6px;padding:5px 13px;background:#e3e6ed;font-weight:500}
+.pc .button{background:#484b54}.button.s1{background:#4852cb;color:white}.button.s4{background:#bc3444;color:white}.disabled{opacity:.48}
+.picker{font-weight:400;background:#eef0f4;justify-content:space-between;flex:1;min-height:38px}.pc .picker{background:#191a1e}.picker b{margin-left:6px}
+@media(max-width:900px){.surfaces{grid-template-columns:1fr}.pc{display:none}.phone{width:100%;max-width:390px;margin:auto}main{padding:24px 12px}}
+@media(max-width:450px){.surface{padding:16px 14px}.row{gap:5px}.button{padding:5px 10px}}
+</style></head><body><main><header><b>ASTRAL　/　DISCORD BOT</b><h1>v8.0　自分のメニューと応答時間</h1>
+<p>Botの送信データを使った表示見本です。架空のデータで、ボタンは動作しません。<br>左はスマホ幅、右はPC幅の例です。狭い画面ではスマホ幅の例を表示します。</p></header><section id="scene-1"><div class="caption"><h2>1　メニュー</h2><p>必要な操作を先頭に。最近使った機能は同じ選択欄の上に出ます。</p></div><div class="surfaces"><div class="surface phone"><article style="border-left-color:#5865f2"><h3>✦  メニュー</h3><div><strong>読み上げ</strong>　使用中 · 待ち 2/8件
+
+ダイスは <code>1D100</code> などをチャットに投稿。</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="button s1">予定表</span><span class="button s2">画像工房</span><span class="button s2">読み上げ操作</span></div><div class="row"><span class="picker">機能を選ぶ · 最近使った順<b>⌄</b></span></div><div class="row"><span class="button s2">使い方</span><span class="button s2">ボタン配置</span><span class="button s2">管理へ</span></div></div><div class="surface pc"><article style="border-left-color:#5865f2"><h3>✦  メニュー</h3><div><strong>読み上げ</strong>　使用中 · 待ち 2/8件
+
+ダイスは <code>1D100</code> などをチャットに投稿。</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="button s1">予定表</span><span class="button s2">画像工房</span><span class="button s2">読み上げ操作</span></div><div class="row"><span class="picker">機能を選ぶ · 最近使った順<b>⌄</b></span></div><div class="row"><span class="button s2">使い方</span><span class="button s2">ボタン配置</span><span class="button s2">管理へ</span></div></div></div></section><section id="scene-2"><div class="caption"><h2>2　ボタン配置</h2><p>欄ごとに機能を選択し、並びを見てから保存します。</p></div><div class="surfaces"><div class="surface phone"><article style="border-left-color:#5865f2"><h3>✦  メニュー / ボタン配置</h3><div><strong>自分の配置</strong>　予定表 ・ 画像工房 ・ 読み上げ
+
+先頭に置く機能を最大3つ選びます。配置済みの機能を選ぶと位置が入れ替わります。
+このサーバーで自分だけに反映されます。
+
+<strong>未保存</strong>　「配置を保存」で確定します。</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="picker">1番目　予定表<b>⌄</b></span></div><div class="row"><span class="picker">2番目　画像工房<b>⌄</b></span></div><div class="row"><span class="picker">3番目　読み上げ<b>⌄</b></span></div><div class="row"><span class="button s1">配置を保存</span><span class="button s2">標準に戻す</span><span class="button s2">戻る</span></div></div><div class="surface pc"><article style="border-left-color:#5865f2"><h3>✦  メニュー / ボタン配置</h3><div><strong>自分の配置</strong>　予定表 ・ 画像工房 ・ 読み上げ
+
+先頭に置く機能を最大3つ選びます。配置済みの機能を選ぶと位置が入れ替わります。
+このサーバーで自分だけに反映されます。
+
+<strong>未保存</strong>　「配置を保存」で確定します。</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="picker">1番目　予定表<b>⌄</b></span></div><div class="row"><span class="picker">2番目　画像工房<b>⌄</b></span></div><div class="row"><span class="picker">3番目　読み上げ<b>⌄</b></span></div><div class="row"><span class="button s1">配置を保存</span><span class="button s2">標準に戻す</span><span class="button s2">戻る</span></div></div></div></section><section id="scene-3"><div class="caption"><h2>3　管理メニュー</h2><p>運用中の状態を確認して、よく使う設定へ進めます。</p></div><div class="surfaces"><div class="surface phone"><article style="border-left-color:#6f7d93"><h3>⚙️  管理メニュー · v8.0.0</h3><div><strong>ロビー</strong> #ロビー · 入室先 3件 · 待機 5秒
+<strong>音声告知</strong> ON · <strong>ダイス</strong> ON
+
+読み上げ 使用中 · 待ち 2/8件</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="button s1">サーバー連携</span><span class="button s2">予定表</span><span class="button s2">動作診断</span></div><div class="row"><span class="picker">設定名・目的から直接開く<b>⌄</b></span></div><div class="row"><span class="picker">カテゴリから絞って探す<b>⌄</b></span></div><div class="row"><span class="button s2">ガイド</span><span class="button s2">ボタン配置</span><span class="button s2">メニューへ</span></div></div><div class="surface pc"><article style="border-left-color:#6f7d93"><h3>⚙️  管理メニュー · v8.0.0</h3><div><strong>ロビー</strong> #ロビー · 入室先 3件 · 待機 5秒
+<strong>音声告知</strong> ON · <strong>ダイス</strong> ON
+
+読み上げ 使用中 · 待ち 2/8件</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="button s1">サーバー連携</span><span class="button s2">予定表</span><span class="button s2">動作診断</span></div><div class="row"><span class="picker">設定名・目的から直接開く<b>⌄</b></span></div><div class="row"><span class="picker">カテゴリから絞って探す<b>⌄</b></span></div><div class="row"><span class="button s2">ガイド</span><span class="button s2">ボタン配置</span><span class="button s2">メニューへ</span></div></div></div></section><section id="scene-4"><div class="caption"><h2>4　操作の検索</h2><p>/admin の「操作」に「同期」と入力し、候補を選ばずに送信した例です。</p></div><div class="surfaces"><div class="surface phone"><article style="border-left-color:#6f7d93"><h3>⚙️  管理メニュー</h3><div><strong>操作の候補</strong>　一覧から選んでください。
+
+<strong>ロビー</strong> #ロビー · 入室先 3件 · 待機 5秒
+<strong>音声告知</strong> ON · <strong>ダイス</strong> ON
+
+設定名から直接開くか、カテゴリで絞れます。</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="button s1">予定表</span><span class="button s2">バージョン管理</span><span class="button s2">動作診断</span></div><div class="row"><span class="picker">候補から設定を選ぶ<b>⌄</b></span></div><div class="row"><span class="picker">カテゴリから絞って探す<b>⌄</b></span></div><div class="row"><span class="button s2">ガイド</span><span class="button s2">ボタン配置</span><span class="button s2">メニューへ</span></div></div><div class="surface pc"><article style="border-left-color:#6f7d93"><h3>⚙️  管理メニュー</h3><div><strong>操作の候補</strong>　一覧から選んでください。
+
+<strong>ロビー</strong> #ロビー · 入室先 3件 · 待機 5秒
+<strong>音声告知</strong> ON · <strong>ダイス</strong> ON
+
+設定名から直接開くか、カテゴリで絞れます。</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="button s1">予定表</span><span class="button s2">バージョン管理</span><span class="button s2">動作診断</span></div><div class="row"><span class="picker">候補から設定を選ぶ<b>⌄</b></span></div><div class="row"><span class="picker">カテゴリから絞って探す<b>⌄</b></span></div><div class="row"><span class="button s2">ガイド</span><span class="button s2">ボタン配置</span><span class="button s2">メニューへ</span></div></div></div></section><section id="scene-5"><div class="caption"><h2>5　動作診断</h2><p>過去15分の応答時間と失敗をまとめて確認できます。</p></div><div class="surfaces"><div class="surface phone"><article style="border-left-color:#b77920"><h3>⚙️  動作診断 / 操作の応答時間</h3><div>Bot v8.0.0
+
+<strong>直近15分 · 42件</strong>　応答エラー 1件
+10062（操作不明）1件 · 40060（二重応答）0件 · その他 0件
+
+<strong>中央値 / 95%が収まる時間</strong>
+<strong>届くまでの目安</strong>　94 / 280ms（41件）
+<strong>受信 → 応答開始</strong>　2 / 68ms（41件）
+<strong>受信 → 受付完了</strong>　115 / 238ms（41件）
+<strong>受信 → 最初の表示</strong>　423 / 1174ms（41件）
+
+<strong>最初の表示に時間がかかった機能</strong>
+<strong>予定表</strong>　530 / 1490ms（9件）
+<strong>入室・音声</strong>　262 / 590ms（10件）
+
+Discordへの接続状況とホストの時刻を確認してください。
+最大200件。最初の表示は画面やフォームの送信完了までです。端末の描画や音声再生の時間は含みません。</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="picker">操作の応答時間<b>⌄</b></span></div><div class="row"><span class="button s1">診断を更新</span><span class="button s2">速度を測る</span></div><div class="row"><span class="button s2">運用・管理へ</span></div></div><div class="surface pc"><article style="border-left-color:#b77920"><h3>⚙️  動作診断 / 操作の応答時間</h3><div>Bot v8.0.0
+
+<strong>直近15分 · 42件</strong>　応答エラー 1件
+10062（操作不明）1件 · 40060（二重応答）0件 · その他 0件
+
+<strong>中央値 / 95%が収まる時間</strong>
+<strong>届くまでの目安</strong>　94 / 280ms（41件）
+<strong>受信 → 応答開始</strong>　2 / 68ms（41件）
+<strong>受信 → 受付完了</strong>　115 / 238ms（41件）
+<strong>受信 → 最初の表示</strong>　423 / 1174ms（41件）
+
+<strong>最初の表示に時間がかかった機能</strong>
+<strong>予定表</strong>　530 / 1490ms（9件）
+<strong>入室・音声</strong>　262 / 590ms（10件）
+
+Discordへの接続状況とホストの時刻を確認してください。
+最大200件。最初の表示は画面やフォームの送信完了までです。端末の描画や音声再生の時間は含みません。</div><div class="fields"></div><footer>created by あすとらる</footer></article><div class="row"><span class="picker">操作の応答時間<b>⌄</b></span></div><div class="row"><span class="button s1">診断を更新</span><span class="button s2">速度を測る</span></div><div class="row"><span class="button s2">運用・管理へ</span></div></div></div></section></main></body></html>

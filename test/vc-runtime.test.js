@@ -137,3 +137,21 @@ test('private VC page buttons filter fresh room counts without reserving or movi
   g.voiceStates.cache.clear();const third=await click('vc:page:0:occupied');
   assert.match(third.embeds[0].toJSON().description,/条件に合うVCがなくなりました/);
 });
+
+test('typing in a slash option never leaves a screen, changes presence, consumes action limits or dispatches a feature',async t=>{
+  let calls=0;
+  const {runtime,g}=await fixture(t,()=>{calls++;return()=>{};});
+  const fetch=t.mock.method(g.members,'fetch'),channels=t.mock.method(g.channels,'fetch');
+  for(let n=0;n<15;n++){
+    let values;
+    await runtime.interaction({guildId:G,user:{id:U},commandName:'admin',isAutocomplete:()=>true,memberPermissions:{has:()=>true},
+      options:{getFocused:()=>({name:'操作',value:'同期'})},respond:async rows=>{values=rows;}});
+    assert.equal(values[0].value,'open-servers');
+  }
+  assert.equal(calls,0);assert.equal(fetch.mock.callCount(),0);assert.equal(channels.mock.callCount(),0);
+  g.channels.cache.set(A,{id:A,permissionsFor:()=>({has:()=>true})});
+  let result;
+  await runtime.interaction({guildId:G,user:{id:U},channelId:A,isChatInputCommand:()=>true,commandName:'menu',isButton:()=>false,
+    options:{getString:()=>null},async deferReply(){this.deferred=true;},async editReply(m){result=m;}});
+  assert.match(JSON.stringify(result),/ボタン配置/);assert.equal(calls,1);
+});
