@@ -48,7 +48,7 @@ export function trpgPanel(p){
   const message=payload('✦  キャラシ',`いあきゃらの共有URLを登録すると、PC名・URL・TXTの控えを保存できます。\n\n**${shared?'共有':'秘匿'}モード**\n${shared?'PC名と共有URLはメンバーが閲覧できます。':'PC名と共有URLは登録した本人と管理者だけが閲覧できます。'}\nTXTの控えは、どちらのモードでも本人と管理者だけに表示します。`,{components:[row(new ButtonBuilder().setCustomId(`trpg:p:${p.id}:open`).setLabel('PC一覧を開く').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId(`trpg:p:${p.id}:register`).setLabel('共有URLを登録').setStyle(ButtonStyle.Secondary))]});
   return message;
 }
-export function createTrpgController({store,guild,iachara=createIacharaClient(),access=async i=>{const member=await guild.members.fetch({user:i.user.id,force:true});const channel=await guild.channels.fetch(i.channelId,{force:true});if(!channel?.permissionsFor(member)?.has(P.ViewChannel))throw new Error('このチャンネルの閲覧権限がありません。');return canConfigure(member.permissions);}}) {
+export function createTrpgController({store,guild,active=()=>true,iachara=createIacharaClient(),access=async i=>{const member=await guild.members.fetch({user:i.user.id,force:true});const channel=await guild.channels.fetch(i.channelId,{force:true});if(!channel?.permissionsFor(member)?.has(P.ViewChannel))throw new Error('このチャンネルの閲覧権限がありません。');return canConfigure(member.permissions);}}) {
   const sessions=new AdminSessions();const cooldown=new Map();
   const isAdmin=i=>access(i);const repair=createTrpgRepair({store,guild,render:trpgPanel});
   const managementSession=s=>s.entry==='admin' && s.isAdmin;
@@ -146,8 +146,9 @@ export function createTrpgController({store,guild,iachara=createIacharaClient(),
   return {sessions,async refreshPanels(){
     let updated=0,failed=0;
     for(const p of store.metadata().panels){
+      if(!active())break;
       if(!p.messageId)continue;
-      try{const channel=await guild.channels.fetch(p.channelId);const message=await channel.messages.fetch(p.messageId);await message.edit(trpgPanel(p));updated++;}
+      try{const channel=await guild.channels.fetch(p.channelId);const message=await channel.messages.fetch(p.messageId);if(!active())break;await message.edit(trpgPanel(p));updated++;}
       catch{failed++;}
     }
     return {updated,failed};

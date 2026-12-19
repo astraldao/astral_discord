@@ -1,9 +1,10 @@
 import {ChannelType} from 'discord.js';
 import {panel} from './ui.js';
 
-export function createPanelRefresher({settings,guild}) {
+export function createPanelRefresher({settings,guild,active=()=>true}) {
   let tail=Promise.resolve();
   async function refresh(create) {
+    if(!active())return;
     const c=settings.get();
     if(!c.lobbyId)throw new Error('先に /admin の「VC設定」でロビーを設定してください。');
     const lobby=await guild.channels.fetch(c.lobbyId);
@@ -11,10 +12,11 @@ export function createPanelRefresher({settings,guild}) {
     if(c.panel?.channelId===c.lobbyId) {
       try {
         const message=await lobby.messages.fetch(c.panel.messageId);
-        await message.edit(panel(c));return;
+        if(active())await message.edit(panel(c));return;
       } catch(error) {if(error.code!==10008)throw error;}
     }
-    if(!create)return;
+    if(!create)return c.panel?{failed:1}:undefined;
+    if(!active())return;
     const message=await lobby.send(panel(c));
     try {
       await settings.update(next=>{

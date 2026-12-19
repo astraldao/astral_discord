@@ -46,3 +46,13 @@ test('a failed settings write removes the new panel and the next install can rec
   f.settings.update=update;await f.refresh(true);
   assert.ok(f.settings.get().panel);
 });
+
+test('a missing installed panel can be reported without recreating posts, and shutdown cancels an in-flight refresh',async()=>{
+  const f=fixture();await f.refresh(true);
+  f.channel.messages.fetch=async()=>{throw Object.assign(new Error('missing'),{code:10008});};
+  assert.deepEqual(await f.refresh(false),{failed:1});
+  let active=true;
+  const refresh=createPanelRefresher({settings:f.settings,guild:{channels:{fetch:()=>f.channel}},active:()=>active});
+  f.channel.messages.fetch=async()=>{active=false;return {edit:()=>assert.fail('edited after shutdown')};};
+  await refresh(true);assert.deepEqual(f.counts(),{sends:1,edits:0,deletes:0});
+});

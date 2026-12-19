@@ -76,14 +76,14 @@ export class ScheduleStore {
   }
   publication(id){for(const c of this.data.calendars){const p=c.publications.find(p=>p.id===id);if(p)return {...structuredClone(p),calendarId:c.id};}throw new ScheduleError('この予定表の投稿は終了しています。');}
   #enqueue(work){const job=this.tail.then(work);this.tail=job.catch(()=>{});return job;}
-  async #commit(fn,check=()=>{},calendarId){
+  async #commit(fn,check=()=>{},calendarId,notify=true){
     await check();
     const affected=new Set();
     if(calendarId!==undefined)affected.add(calendarId);
     const next=structuredClone(this.data),result=fn(next,id=>affected.add(id));
     validate(next);await this.save(next,check);this.data=next;
     // Unscoped bulk writes still request a full refresh.
-    try{this.changed?.(affected.size?[...affected]:undefined);}catch{}
+    try{if(notify)this.changed?.(affected.size?[...affected]:undefined);}catch{}
     return result;
   }
   update(fn,check,calendarId){return this.#enqueue(()=>this.#commit(fn,check,calendarId));}
@@ -137,7 +137,7 @@ export class ScheduleStore {
   cancelPending(id,revision,check){return this.update((d,markCalendar)=>{const c=d.calendars.find(c=>c.publications.some(p=>p.id===id)),p=c?.publications.find(p=>p.id===id);if(!p||p.status!=='pending'||JSON.stringify({...p,calendarId:c.id})!==revision)throw new ScheduleError('投稿の状態が変わりました。開き直してください。');c.publications=c.publications.filter(p=>p.id!==id);markCalendar(c.id);},check);}
   // Shared posts showing a past month move to the current month; future months stay until they arrive.
   // A post whose channel already shows the current month is left as is instead of failing the whole update.
-  followMonth(month,check){
+  followMonth(month,check,{notify=true}={}){
     try{month=scheduleMonth(month);}catch(error){return Promise.reject(error);}
     const canMove=(p,publications)=>p.status==='ready'&&p.month<month&&!publications.some(other=>other.channelId===p.channelId&&other.month===month);
     return this.#enqueue(()=>{
@@ -146,7 +146,7 @@ export class ScheduleStore {
         const moved=[];
         for(const c of d.calendars)for(const p of c.publications)if(canMove(p,c.publications)){p.month=month;moved.push(p.id);markCalendar(c.id);}
         return moved;
-      },check);
+      },check,undefined,notify);
     });
   }
   unpublish(id,revision,check){return this.update((d,markCalendar)=>{const c=d.calendars.find(c=>c.publications.some(p=>p.id===id)),p=c?.publications.find(p=>p.id===id);if(!p||p.status!=='ready'||JSON.stringify({...p,calendarId:c.id})!==revision)throw new ScheduleError('共有の状態が変わりました。開き直してください。');c.publications=c.publications.filter(p=>p.id!==id);markCalendar(c.id);},check);}

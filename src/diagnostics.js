@@ -1,3 +1,4 @@
+import {safeStartup,startupLine} from './startup.js';
 import {freeStartStats,freeStartLine,gapStats,gapLine} from './backup-timing.js';
 import {safeInteractionTiming,interactionSummary} from './interaction-timing.js';
 import {actionPicker} from './compact-controls.js';
@@ -46,7 +47,7 @@ function playbackSummary(stats){
   }
   return lines.join('\n')+'\n';
 }
-export function createDiagnostics({settings,guild,version,pendingCount,components=()=>voiceComponents(),interactionTiming=()=>null,backupState=()=>({enabled:false,active:false}),diceState=()=>null,capacity=systemCapacity}){
+export function createDiagnostics({settings,guild,version,pendingCount,components=()=>voiceComponents(),interactionTiming=()=>null,startup=()=>null,backupState=()=>({enabled:false,active:false}),diceState=()=>null,capacity=systemCapacity}){
   return async()=>{
     const c=settings.get(),[voice,spec,fresh,bot]=await Promise.all([components(),capacity(),guild.channels.fetch(),guild.members.fetchMe({force:true})]);
     const ids=[...(c.lobbyId?[c.lobbyId]:[]),...c.targetIds];
@@ -59,8 +60,8 @@ export function createDiagnostics({settings,guild,version,pendingCount,component
     });
     // A whitelist, never environment variables, raw exceptions, TXT or email.
     const backup=backupState(),dice=diceState(),judge=safeDiceJudgeState(dice?.judge),lastFailure=safeBackupFailure(backup.lastFailure),stats=playbackStats(backup);
-    const timing=safeInteractionTiming(interactionTiming());
-    return {checkedAt:Date.now(),...(timing?{timing}:{}),version,node:process.version,uptime:Math.floor(process.uptime()/60),pending:pendingCount(),...(dice?{dice:{enabled:dice.enabled===true,fullContent:dice.fullContent===true,...(judge?{judge}:{})}}:{}),voiceEnabled:c.voice,voice,channels,capacity:spec,backup:{enabled:backup.enabled===true,active:backup.active===true,...(lastFailure?{lastFailure}:{}),...(stats?{stats}:{})}};
+    const timing=safeInteractionTiming(interactionTiming()),boot=safeStartup(startup());
+    return {checkedAt:Date.now(),...(boot?{boot}:{}),...(timing?{timing}:{}),version,node:process.version,uptime:Math.floor(process.uptime()/60),pending:pendingCount(),...(dice?{dice:{enabled:dice.enabled===true,fullContent:dice.fullContent===true,...(judge?{judge}:{})}}:{}),voiceEnabled:c.voice,voice,channels,capacity:spec,backup:{enabled:backup.enabled===true,active:backup.active===true,...(lastFailure?{lastFailure}:{}),...(stats?{stats}:{})}};
   };
 }
 export const diagnosticTabs={overview:'概要',audio:'音声・読み上げ',dice:'ダイス・Jev',channels:'VC・権限',capacity:'実行環境',response:'操作の応答時間'};
@@ -87,6 +88,8 @@ export function diagnosticsScreen(s){
   const tab=Object.hasOwn(diagnosticTabs,s.diagnosticTab)?s.diagnosticTab:'overview',missing=Object.keys(voiceLabels).filter(key=>!d.voice[key]),channels=d.channels.filter(needsCheck),judge=safeDiceJudgeState(d.dice?.judge);
   const issues=[...(!d.channels.length?['VCが未設定です']:channels.length?[`VC・権限 ${channels.length}件を確認してください`]:[]),...(missing.length&&(d.voiceEnabled||d.backup?.enabled)?[`音声の構成要素 ${missing.length}項目が未確認です`]:[]),...(d.backup?.lastFailure?['読み上げの直前の停止理由を確認できます']:[]),...(judgeHelp[judge?.usage?.blockedBy??judge?.last]?['Jevの直前の状態を確認してください']:[])];
   const timing=safeInteractionTiming(d.timing);
+  const startup=safeStartup(d.boot);
+  if(startup?.issues.length)issues.push('起動時のパネル確認に失敗 · 「実行環境」で対象を確認できます');
   if(timing?.failed)issues.push(`操作の応答エラー ${timing.failed}件 · 「操作の応答時間」で確認できます`);
   const shown=s.issuesOnly?channels:d.channels;
   const pages=tab==='channels'?Math.max(1,Math.ceil(shown.length/5)):1;s.page=Math.max(0,Math.min(s.page??0,pages-1));
@@ -102,7 +105,7 @@ export function diagnosticsScreen(s){
   }else if(tab==='channels'){
     state=channels.length?'warning':'normal';
     body+=`**${s.issuesOnly?'要確認のVC':'設定済みVC'} ${shown.length}件** · ${s.page+1}/${pages}ページ\n必要な権限あり ${d.channels.length-channels.length}件 · 要確認 ${channels.length}件\n\n${shown.slice(s.page*5,s.page*5+5).map(c=>`**${c.lobby?'ロビー':'入室先'}** <#${c.id}>\n${c.status}`).join('\n\n')||(s.issuesOnly&&d.channels.length?'要確認のVCはありません。': 'VC設定でロビーと入室先を登録してください。')}\n\n${s.issuesOnly?'「VC・権限」で全件を表示します。':'VCへの接続試験は行いません。'}`;
-  }else body+=`**実行環境**\n${capacitySummary(d.capacity)}\n\n**Node** ${d.node}\n**稼働時間** ${d.uptime}分\n**入室予約** ${d.pending}件\n\n値は診断した時点の内容です。速度の実測は「速度を測る」から確認できます。`;
+  }else body+=`**実行環境**\n${capacitySummary(d.capacity)}\n\n**Node** ${d.node}\n**稼働時間** ${d.uptime}分\n**入室予約** ${d.pending}件${startup?`\n\n${startupLine(startup)}`:''}\n\n値は診断した時点の内容です。速度の実測は「速度を測る」から確認できます。`;
   const b=(action,label)=>new ButtonBuilder().setCustomId(`admin:${s.id}:${action}`).setLabel(label).setStyle(ButtonStyle.Secondary);
   return payload(`動作診断 / ${diagnosticTabs[tab]}`,body,{state,components:[
     actionPicker(`admin:${s.id}:diagnostics-action`,diagnosticActions({...s,view:'diagnostics',diagnosticTab:tab}),'表示・対処を選ぶ'),

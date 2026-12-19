@@ -194,7 +194,7 @@ function modal(s,kind,store,today){
   else if(kind==='month')m.addComponents(input('value','表示月（YYYY/MM）',7,c.publications.find(p=>p.id===s.publicationId).month));
   else m.addComponents(input('value','予定表の名前',60,kind==='rename'?c.title:''));return m;
 }
-export function createScheduleController({guild,store,now=()=>Date.now(),readImport=readScheduleAttachment,sharedAccess=i=>sharedScheduleAccess(guild,i),refreshShared,access=async(i,admin)=>{if(!admin)return sharedAccess(i);const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels.fetch(i.channelId,{force:true})]);if(!channel?.permissionsFor(member)?.has(P.ViewChannel)||admin&&!member.permissions.has(P.Administrator))throw new ScheduleError(admin?'管理者権限がありません。':'このチャンネルでは予定表を閲覧できません。');}}){
+export function createScheduleController({guild,store,active=()=>true,now=()=>Date.now(),readImport=readScheduleAttachment,sharedAccess=i=>sharedScheduleAccess(guild,i),refreshShared,access=async(i,admin)=>{if(!admin)return sharedAccess(i);const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels.fetch(i.channelId,{force:true})]);if(!channel?.permissionsFor(member)?.has(P.ViewChannel)||admin&&!member.permissions.has(P.Administrator))throw new ScheduleError(admin?'管理者権限がありません。':'このチャンネルでは予定表を閲覧できません。');}}){
   const sessions=new GameSessions(now);let refreshTail=Promise.resolve(),importing=false,nextImport=0;
   const authorize=async(i,admin)=>{
     const grant=await access(i,admin);
@@ -222,9 +222,11 @@ export function createScheduleController({guild,store,now=()=>Date.now(),readImp
     const job=refreshTail.then(async()=>{
       let updated=0,failed=0;
       for(const c of store.metadata(calendarId))for(const publication of c.publications){
+        if(!active())return {updated,failed};
         if(publication.status!=='ready')continue;
         try{
           const channel=await channelFor(publication.channelId),message=await sharedScheduleMessage(channel,guild.members.me,publication);
+          if(!active())return {updated,failed};
           const p=store.publication(publication.id);
           if(p.status!=='ready'||p.channelId!==publication.channelId||p.messageId!==publication.messageId)throw new ScheduleError('投稿を確認できません。');
           const content=readMonth(p.calendarId,p.month,()=>sharedMonth(store.calendar(p.calendarId),p.month));

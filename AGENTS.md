@@ -5,7 +5,7 @@
 
 ## プロジェクト概要
 
-- メイン（`GUILD_ID`）＋登録済みサブ1件に対応するBot「astral-voice-lobby」。現行 v8.3.0。
+- メイン（`GUILD_ID`）＋登録済みサブ1件に対応するBot「astral-voice-lobby」。現行 v8.4.0。
 - 主な機能：VC入室読み上げ（VOICEVOX Core）、バックアップ読み上げ、予定表・カレンダー画像・ICS、伝助（日程調整）、TRPG卓・キャラシパネル、ゲーム・チップ台帳、チャットダイス、画像工房、管理画面（更新・再起動・診断・脆弱性診断）。
 - コマンドは `/menu`（利用者）と `/admin`（管理者）の2つだけ。新しいスラッシュコマンドは増やさず、既存メニューに統合する方針。
 - 外部DBなし。保存は `data/*.json`。本番ホストは Quaxly。mainへのpushだけでは本番は更新されず、管理者が `/admin → バージョン管理` から手動適用する。
@@ -47,7 +47,7 @@ npm audit         # 公開済みの依存パッケージ勧告を確認
 
 | 役割 | 主なファイル |
 |---|---|
-| 起動・プロセス監督 | `index.js` → `scripts/supervisor.js` → `src/index.js`（`--worker`） |
+| 起動・プロセス監督 | `index.js` → `scripts/supervisor.js` → `src/index.js`（`--worker`）、`src/startup.js` |
 | コマンド・メニュー・操作の振り分け | `src/commands.js`、`src/command-search.js`、`src/shortcut*.js`、`src/main-menu.js`、`src/menu-catalog.js`、`src/interaction-routing.js`、`src/feature-guides.js` |
 | 複数サーバー・コピー・同期 | `src/guild-runtime.js`、`src/server-network*.js`、`src/server-copy*.js`、`src/thread-mirror.js`、`src/shared-bot-resources.js` |
 | 管理画面・設定・診断 | `src/admin.js`、`src/admin-navigation.js`、`src/settings.js`、`src/diagnostics.js`、`src/interaction-timing.js`、`src/security-scan.js` |

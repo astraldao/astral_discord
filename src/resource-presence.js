@@ -27,7 +27,7 @@ export function profileVersion(description,version){
   const result=`Made by Astral ・v${version}`;
   return result.length<=400?result:null;
 }
-export async function updateProfileVersion(application,version){const current=await application.fetch(),description=profileVersion(current.description,version);if(description===null)return false;if(description!==current.description)await application.edit({description});return true;}
+export async function updateProfileVersion(application,version,active=()=>true){const current=await application.fetch(),description=profileVersion(current.description,version);if(description===null||!active())return false;if(description!==current.description)await application.edit({description});return true;}
 export function createResourcePresence(client,{sample=createResourceSampler(),version='',schedule=setInterval,cancel=clearInterval,after=setTimeout,cancelAfter=clearTimeout,now=()=>performance.now(),onError=()=>{},updating=false,restarting=false}={}){
   let timer,pending,busy=false,stopped=true,last,lastSent=-Infinity,active=0,activeUntil=0,metrics={cpuPercent:null,memoryPercent:null};
   function publish(){if(stopped||!client.isReady())return;const time=now(),status=updating||restarting?'dnd':active>0||time<activeUntil?'online':'idle',state=restarting?`${version?`v${version} · `:''}再起動中`:updating?`${version?`v${version} · `:''}更新中`:`${version?`v${version} · `:''}${resourceStatus(metrics)}`,signature=`${status}:${state}`;

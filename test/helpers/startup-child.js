@@ -1,0 +1,45 @@
+// Offline worker fixture. No socket, token, real guild or application request.
+import {Client,ChannelType,Collection} from 'discord.js';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {ScheduleStore} from '../../src/schedule-store.js';
+import {A,B,D,G,M,S,T,fakeGuild} from './server-network-fixture.js';
+
+const scheduled=new ScheduleStore('data/schedules.json');
+await mkdir('data',{recursive:true});
+const id=await scheduled.create('架空の予定表'),post=await scheduled.reserve(id,D,'2000-01',undefined,G);
+await scheduled.complete(post,T);
+await writeFile('data/server-network.json',JSON.stringify({version:1,primary:G,sub:S,links:[],copies:[]}));
+await writeFile('data/settings.json',JSON.stringify({version:1,lobbyId:A,targetIds:[],voice:false,enforce:false,seconds:5,panel:{channelId:A,messageId:M}}));
+
+const edit=Promise.withResolvers(),sub=Promise.withResolvers(),send=type=>process.send({type});
+const {g:main}=fakeGuild(G),{g:other}=fakeGuild(S);
+for(const guild of [main,other])guild.commands={create:async c=>c,fetch:async()=>{
+  if(guild===other)setImmediate(()=>send('sub-registered'));
+  return new Collection();
+}};
+main.channels.cache.set(A,{id:A,type:ChannelType.GuildVoice,messages:{
+ async fetch(){return {id:M,async edit(){send('editing-lobby');await edit.promise;}};}
+}});
+main.channels.cache.set(D,{id:D,type:ChannelType.GuildText,guildId:G,permissionsFor:()=>({has:()=>true}),messages:{
+ async fetch(){return {id:T,author:{id:B},channelId:D,components:[{components:[{customId:`schedule:panel:${post}`}]}],async edit(){send('editing-calendar');}};}
+}});
+let client;
+Client.prototype.login=async function(){
+  client=this;
+  this.user={id:B,tag:'fixture',displayAvatarURL:()=>null,setPresence:()=>{}};
+  this.application={async fetch(){send('profile');return {description:'fixture'};},async edit(){}};
+  this.guilds.fetch=async id=>{
+    if(id===G)return main;
+    if(id===S){send('loading-sub');await sub.promise;return other;}
+    throw new Error('unexpected guild');
+  };
+  this.destroy=async()=>{};
+  this.emit('clientReady');
+};
+process.on('message',m=>{
+  if(m.type==='resolve'){edit.resolve();sub.resolve();}
+  if(m.type==='suggest')client.emit('interactionCreate',{guildId:m.guildId,isAutocomplete:()=>true,commandName:'menu',
+    options:{getFocused:()=>({name:'操作',value:'ずんだもん'})},
+    respond:async rows=>process.send({type:'suggestion',request:m.request,value:rows[0]?.value??null})});
+});
+await import('../../src/index.js');

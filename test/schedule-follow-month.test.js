@@ -57,3 +57,15 @@ test('month follow waits for queued confirmations and skips the duplicate withou
  assert.ok(clone.mock.calls.filter(c=>Array.isArray(c.arguments[0]?.calendars)).length<=2);
  assert.equal(store.publication(pub).month,'2026-11');
 });
+
+test('a startup month rollover persists once, with the regular guild panel pass doing the only upload',async()=>{
+  const core=new ScheduleStore(),id=await core.create('共有予定表');
+  const old=await posted(core,id,A,'2026-11',M1);
+  const hub=createScheduleHub({primary:G,core});let edits=0;
+  hub.register(G,async()=>{edits++;return {updated:1,failed:0};});
+  assert.deepEqual(await hub.prepareMonth('2026-12'),[old]);
+  assert.equal(core.publication(old).month,'2026-12');assert.equal(edits,0);
+  await hub.refresh();assert.equal(edits,1);
+  await hub.followMonth('2027-01');assert.equal(edits,2);
+  await hub.close();assert.deepEqual(await hub.prepareMonth('2027-02'),[]);
+});
