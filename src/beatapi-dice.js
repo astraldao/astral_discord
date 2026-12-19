@@ -119,7 +119,7 @@ export function createBeatApiDiceJudge({apiKey='',model='',paidFallback=true,fet
     const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{abort.abort();reject(invalid());},Math.max(1,Math.min(3000,timeoutMs)));});
     const start=async()=>{
       if(beforeRequest){
-        if(await beforeRequest()!==true)return {status:'cancelled'};
+        if(await beforeRequest(abort.signal)!==true)return {status:'cancelled'};
         abort.signal.throwIfAborted();
         // Another authorized post can finish or start a request while Discord permissions are being fetched.
         const available=reuse(digest);
@@ -208,7 +208,23 @@ export function safeDiceJudgeState(raw){
     retryAfterSeconds:Number.isInteger(raw.retryAfterSeconds)&&raw.retryAfterSeconds>=0&&raw.retryAfterSeconds<=600?raw.retryAfterSeconds:0,
   };
 }
-export function diceJudgeSummary(raw){
+export function diceJudgeBreakdown(raw){
+  const s=safeDiceJudgeState(raw);if(!s)return [];
+  const {bands,failed}=s.tally,total=bands.reduce((a,b)=>a+b,0);
+  if(!total&&!failed)return [];
+  const pass=beatApiDiceBands.indexOf(beatApiDiceThreshold)+1;
+  const labels=beatApiDiceBands.map(n=>n.toFixed(2));
+  const detail=bands.map((n,index)=>{
+    const band=index===0?`${labels[0]}未満`:index===bands.length-1?`${labels.at(-1)}以上`:`${labels[index-1]}〜${labels[index]}`;
+    return `${band} · ${n}件`;
+  });
+  return [
+    {name:`起動後の判定 · Bot全体 ${total}件${failed?` · 失敗${failed}件`:''}`,value:'接続試験と判定の再利用は集計に含めません。'},
+    {name:'見送り',value:detail.slice(0,pass).join('\n'),inline:true},
+    {name:'返信する判定',value:detail.slice(pass).join('\n'),inline:true},
+  ];
+}
+export function diceJudgeSummary(raw,{compact=false}={}){
   const s=safeDiceJudgeState(raw);if(!s)return '';
   const u=s.usage,lines=[`Jev ${s.configured?`${s.model}（有料）`:'未有効'}`];
   const origin=u?.source==='probes'?'接続試験 · ':u?.source==='chat'?'チャット · ':'';
@@ -223,6 +239,7 @@ export function diceJudgeSummary(raw){
     if(u.busy||u.paused)lines.push(`送信見送り · 混雑 ${u.busy}件 · 待機中 ${u.paused}件`);
   }
   if(s.cacheHits||s.joined)lines.push(`API送信を省略 · 直近の判定 ${s.cacheHits}件 · 同時の同文 ${s.joined}件`);
+  if(compact)return lines.join('\n');
   const distribution=tallySummary(s.tally);if(distribution)lines.push(distribution);
   lines.push('\n対象は30文字未満の曖昧なダイス候補です。診断を開くだけではAPIを呼びません。');
   return lines.join('\n');

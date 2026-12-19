@@ -48,19 +48,19 @@ test('result rendering whitelists every field and remains compact for success, d
   const bad={status:key,model:key,score:Infinity,attempts:[key,key,key],elapsedMs:NaN,checkedAt:Infinity,retryAfterSeconds:Infinity,key,text:'PRIVATE_TEXT',error:'PRIVATE_ERROR'};
   assert.deepEqual(safeJevProbe(bad),{status:'invalid-response',model:null,score:null,attempts:[],elapsedMs:null,checkedAt:null,retryAfterSeconds:0});
   for(const result of [null,bad,{status:'no-credits',model:'jev-1.14',attempts:['jev-1.14'],elapsedMs:100,checkedAt:123456},{status:'allow',score:.91,model:'jev-1.14',elapsedMs:100}]){
-    const p=jevDiagnosticsScreen({id:'s',jevToken:'t',jevConfig:config,jevResult:result});const json=JSON.stringify(p);assert.doesNotMatch(json,/fixture-not|PRIVATE_|NaN|Infinity/);assert.ok(p.embeds[0].toJSON().description.length<1500);assert.equal(p.components.length,1);assert.deepEqual(p.components[0].toJSON().components.map(b=>b.label),['文章を確認','有料で試す','診断へ']);
+    const p=jevDiagnosticsScreen({id:'s',jevToken:'t',jevConfig:config,jevResult:result});const json=JSON.stringify(p);assert.doesNotMatch(json,/fixture-not|PRIVATE_|NaN|Infinity/);assert.ok(p.embeds[0].toJSON().description.length<1500);assert.equal(p.components.length,2);assert.deepEqual(p.components.map(row=>row.toJSON().components.map(b=>b.label)),[['文章を確認','有料で試す'],['診断へ']]);
   }
   const p=jevDiagnosticsScreen({id:'s',jevToken:'t',jevConfig:{configured:false,model:'jev-1.14',last:'disabled'}});assert.equal(p.components[0].toJSON().components[1].disabled,true);assert.ok(!p.components[0].toJSON().components[0].disabled);assert.match(JSON.stringify(p),/BEATAPI_API_KEY/);
   const free=createBeatApiDiceJudge({apiKey:key,model:'jev-1.14-free',paidFallback:false});
   const paused=jevDiagnosticsScreen({id:'s',jevToken:'t',jevConfig:free.snapshot()});assert.equal(paused.components[0].toJSON().components[1].disabled,true);assert.ok(!paused.components[0].toJSON().components[0].disabled);assert.match(JSON.stringify(paused),/無料限定/);
 });
-function harness({probe,access=async()=>true,state=config}={}){
+function harness({probe,access=async()=>true,jevAccess,state=config}={}){
   const j=probe?{snapshot:()=>state,probe}:createBeatApiDiceJudge({apiKey:key,fetcher:async()=>reply()});
-  const c=createAdminController({settings:{get:()=>({})},guild:{},jevTest:j,access}),s=c.sessions.create('admin');s.view='diagnostics';s.originChannelId='channel';s.diagnostics={voice:{},channels:[],dice:{enabled:true,fullContent:true,judge:state}};
+  const c=createAdminController({settings:{get:()=>({})},guild:{},jevTest:j,jevAccess,access}),s=c.sessions.create('admin');s.view='diagnostics';s.originChannelId='channel';s.diagnostics={voice:{},channels:[],dice:{enabled:true,fullContent:true,judge:state}};
   const event=(action,values)=>({customId:`admin:${s.id}:${action}`,values,user:{id:'admin'},channelId:'channel',message:{},isChatInputCommand:()=>false,isModalSubmit:()=>false,async deferReply(){this.deferred=true;},async deferUpdate(){this.deferred=true;},async editReply(p){this.result=p;},async reply(p){this.result=p;}});
   return {c,s,event};
 }
-test('only the existing diagnostic picker opens the trial, opening is free and running is explicit and single use',async()=>{
+test('the diagnostic picker opens the trial, opening is free and running is explicit and single use',async()=>{
   let calls=0;const h=harness({probe:async({beforeRequest})=>{assert.equal(await beforeRequest(),true);calls++;return {status:'allow',model:'jev-1.14',score:.91,elapsedMs:42};}}),{c,s,event}=h;
   assert.ok(diagnosticActions(s).some(a=>a.value==='open-jev'));const open=event('diagnostics-action',['open-jev']);await c.handle(open);assert.equal(s.view,'jev-test');assert.equal(calls,0);assert.match(JSON.stringify(open.result),/Jevを試す/);
   const old=s.jevToken,run=event(`jev-run:${old}`);await c.handle(run);assert.equal(calls,1);assert.match(JSON.stringify(run.result),/接続成功/);assert.notEqual(s.jevToken,old);
@@ -146,4 +146,30 @@ test('a near-threshold denial never displays as an approval and only known reaso
     assert.match(value,/0\.75未満/);assert.doesNotMatch(value,/0\.7500|PRIVATE_/);assert.match(value,/見送る判定/);
   }
   assert.equal(safeJevProbe({status:['disabled']}).status,'invalid-response');
+});
+
+test('a free preview stays local while the paid test requires fresh authority over the shared connection',async()=>{
+  for(const loss of ['initial','before-send','after-send','never']){
+    let allowed=loss!=='initial',entered=0,sent=0;
+    const h=harness({jevAccess:async()=>{if(!allowed)throw new Error('PRIVATE_AUTH');return true;},probe:async({beforeRequest})=>{
+      entered++;if(loss==='before-send')allowed=false;
+      if(await beforeRequest())sent++;
+      if(loss==='after-send')allowed=false;
+      return {status:'allow',model:'jev-1.14',score:.98,elapsedMs:12};
+    }});
+    await h.c.handle(h.event('open-jev'));
+    const local=await openPreview(h,'1d6ふってくれないかな？');await h.c.handle(local);
+    assert.match(JSON.stringify(local.result),/Bot内で抽選/);assert.equal(entered,0);
+    const trial=h.event(`jev-run:${h.s.jevToken}`);await h.c.handle(trial);
+    assert.equal(entered,loss==='initial'?0:1);assert.equal(sent,['never','after-send'].includes(loss)?1:0);
+    if(loss==='never')assert.match(JSON.stringify(trial.result),/接続成功/);
+    else assert.doesNotMatch(JSON.stringify(trial.result),/0\.9800|接続成功|PRIVATE_AUTH/);
+  }
+});
+
+test('the detailed score bands stay available for free with the threshold separated and no raw values',()=>{
+  const p=jevDiagnosticsScreen({id:'s',jevToken:'t',jevConfig:{...config,tally:{bands:[1,2,3,4,5],failed:1,secret:'PRIVATE_TOKEN'}}});
+  const [total,denied,approved]=p.embeds[0].toJSON().fields;
+  assert.match(total.name,/15件 · 失敗1件/);assert.match(denied.value,/0\.65〜0\.75 · 3件/);
+  assert.match(approved.value,/0\.75〜0\.90 · 4件/);assert.doesNotMatch(JSON.stringify(p),/PRIVATE_TOKEN/);
 });

@@ -152,7 +152,7 @@ export function adminModal(s,kind,c) {
   else modal.addComponents(input('value',kind==='seconds'?'待機秒数（3〜15秒）':'音量（10〜60%）',2,draft??String(c[kind])));
   return modal;
 }
-export function createAdminController({settings,guild,shortcuts,homeStatus=()=>null,refreshPanel,changed,pendingCount,pendingTickets,blockEntries,openDensuke,openTrpg,openForum,openChips,openSchedule,openUpdates,openBanner,openRuntime,openRestart,openPerformance,openServers,diagnose,jevTest,securityScan,access=async i=>{const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels?.fetch(i.channelId,{force:true})]);return canConfigure(member.permissions)&&channel?.permissionsFor(member)?.has(P.ViewChannel)===true;}}) {
+export function createAdminController({settings,guild,shortcuts,homeStatus=()=>null,refreshPanel,changed,pendingCount,pendingTickets,blockEntries,openDensuke,openTrpg,openForum,openChips,openSchedule,openUpdates,openBanner,openRuntime,openRestart,openPerformance,openServers,diagnose,jevTest,jevAccess,securityScan,access=async i=>{const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels?.fetch(i.channelId,{force:true})]);return canConfigure(member.permissions)&&channel?.permissionsFor(member)?.has(P.ViewChannel)===true;}}) {
   const sessions=new AdminSessions();
   const editor=createShortcutEditor({scope:'admin',store:shortcuts,access,options:()=>{const c=settings.get();return {setup:!c.lobbyId||!c.targetIds.length};}});
   const screen=(s,note='',matches)=>({...(s.view==='jev-test'?jevDiagnosticsScreen(s):s.view==='diagnostics-help'?diagnosticsHelpScreen(s):s.view==='security'?securityScreen(s):s.view==='diagnostics'?diagnosticsScreen(s):adminScreen(s,settings.get(),id=>guild.channels.cache.get(id)?.name??`削除済みのVC (${id})`,note,{status:s.view==='home'?homeStatus():null,pins:s.view==='home'?shortcuts?.get(s.userId,'admin'):undefined,matches})),attachments:[]});
@@ -268,7 +268,8 @@ export function createAdminController({settings,guild,shortcuts,homeStatus=()=>n
         if(s.view!=='jev-test'||!token||s.jevToken!==token||!jevTest)throw new AdminError('最新のJev接続試験から操作してください。');
         const runToken=randomUUID().slice(0,12);s.jevToken=runToken;
         delete s.jevFormToken;delete s.jevPreview;
-        const beforeRequest=async()=>{try{const authorized=await access(interaction);return authorized&&sessions.get(s.id,s.userId)===s&&s.view==='jev-test'&&s.jevToken===runToken&&(!s.originChannelId||s.originChannelId===interaction.channelId);}catch{return false;}};
+        const beforeRequest=async()=>{try{const authorized=await (jevAccess??access)(interaction);return authorized===true&&sessions.get(s.id,s.userId)===s&&s.view==='jev-test'&&s.jevToken===runToken&&(!s.originChannelId||s.originChannelId===interaction.channelId);}catch{return false;}};
+        if(jevAccess&&!await beforeRequest())throw new AdminError('接続試験はメインと操作先の管理者権限が必要です。');
         const result=await jevTest.probe({beforeRequest});
         if(!await beforeRequest())throw new AdminError('画面の期限または管理者権限が変わりました。/admin から開き直してください。');
         s.jevResult=safeJevProbe(result);s.jevConfig=safeDiceJudgeState(jevTest.snapshot());if(s.diagnostics?.dice)s.diagnostics.dice.judge=s.jevConfig;

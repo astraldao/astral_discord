@@ -22,7 +22,7 @@ test('secure draw boundaries, totals, modifiers and bounded individual results a
  const max=rollDice(request('100D1000000,100D1000000'),()=>1000000);assert.ok(max.length<2000);assert.doesNotMatch(max,/残り|省略/);assert.equal(max.match(/\b1000000\b/g).length,200);assert.match(max,/100000000/);
 });
 function fixture(){let stamp=1000,enabled=true,visible=true,fail=false,edited=false,archived=false;const replies=[],message={id:'message',guildId:'guild',channelId:'channel',content:'3D10',author:{id:'user',bot:false}},current={...message,async reply(m){replies.push(m);if(fail)throw new Error('SECRET');}};
- const member={user:{bot:false}},channel={guildId:'guild',isTextBased:()=>true,isThread:()=>false,get archived(){return archived;},permissionsFor:()=>({has:()=>visible}),messages:{async fetch(){return {...current,content:edited?'changed':current.content};}}};
+ const member={user:{bot:false}},channel={guildId:'guild',isTextBased:()=>true,isThread:()=>false,get archived(){return archived;},permissionsFor:()=>({has:()=>visible}),messages:{async fetch({message}){return {...current,id:message,content:edited?'changed':current.content};}}};
  const guild={id:'guild',members:{fetch:async()=>member,fetchMe:async()=>({})},channels:{fetch:async()=>channel}},controller=createChatDice({guild,enabled:()=>enabled,now:()=>stamp,random:()=>4});
  return {message,current,channel,guild,replies,controller,now:n=>stamp=n,enabled:v=>enabled=v,visible:v=>visible=v,fail:v=>fail=v,edited:v=>edited=v,archived:v=>archived=v};}
 test('valid human posts receive one reply with no mentions, individual values and no source text',async()=>{

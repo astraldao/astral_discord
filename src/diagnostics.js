@@ -2,6 +2,7 @@ import {safeStartup,startupLine} from './startup.js';
 import {freeStartStats,freeStartLine,gapStats,gapLine} from './backup-timing.js';
 import {safeInteractionTiming,interactionSummary} from './interaction-timing.js';
 import {actionPicker} from './compact-controls.js';
+import {safeDiceActivity,diceActivitySummary} from './dice-activity.js';
 import {safeDiceJudgeState,diceJudgeSummary} from './beatapi-dice.js';
 import {stat,readdir} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
@@ -59,9 +60,9 @@ export function createDiagnostics({settings,guild,version,pendingCount,component
       return {id,lobby,status:missing.length?`不足：${missing.join('・')}`:'必要な権限あり'};
     });
     // A whitelist, never environment variables, raw exceptions, TXT or email.
-    const backup=backupState(),dice=diceState(),judge=safeDiceJudgeState(dice?.judge),lastFailure=safeBackupFailure(backup.lastFailure),stats=playbackStats(backup);
+    const backup=backupState(),dice=diceState(),judge=safeDiceJudgeState(dice?.judge),diceActivity=safeDiceActivity(dice?.activity),lastFailure=safeBackupFailure(backup.lastFailure),stats=playbackStats(backup);
     const timing=safeInteractionTiming(interactionTiming()),boot=safeStartup(startup());
-    return {checkedAt:Date.now(),...(boot?{boot}:{}),...(timing?{timing}:{}),version,node:process.version,uptime:Math.floor(process.uptime()/60),pending:pendingCount(),...(dice?{dice:{enabled:dice.enabled===true,fullContent:dice.fullContent===true,...(judge?{judge}:{})}}:{}),voiceEnabled:c.voice,voice,channels,capacity:spec,backup:{enabled:backup.enabled===true,active:backup.active===true,...(lastFailure?{lastFailure}:{}),...(stats?{stats}:{})}};
+    return {checkedAt:Date.now(),...(boot?{boot}:{}),...(timing?{timing}:{}),version,node:process.version,uptime:Math.floor(process.uptime()/60),pending:pendingCount(),...(dice?{dice:{enabled:dice.enabled===true,fullContent:dice.fullContent===true,...(judge?{judge}:{}),...(diceActivity?{activity:diceActivity}:{})}}:{}),voiceEnabled:c.voice,voice,channels,capacity:spec,backup:{enabled:backup.enabled===true,active:backup.active===true,...(lastFailure?{lastFailure}:{}),...(stats?{stats}:{})}};
   };
 }
 export const diagnosticTabs={overview:'概要',audio:'音声・読み上げ',dice:'ダイス・Jev',channels:'VC・権限',capacity:'実行環境',response:'操作の応答時間'};
@@ -79,7 +80,7 @@ const judgeHelp={
 export function diagnosticActions(s){
   if(s.view==='diagnostics')return [...Object.entries(diagnosticTabs).map(([tab,label])=>({value:`diagnostics-tab-${tab}`,label,description:tab==='overview'?'確認したい項目と全体の状態':`${label}の詳細を見る`,default:!s.issuesOnly&&tab===(s.diagnosticTab??'overview')})),
     ...(['overview','channels'].includes(s.diagnosticTab??'overview')&&(s.issuesOnly||s.diagnostics?.channels.some(needsCheck))?[{value:'diagnostics-issues',label:'要確認のVCだけ',description:'権限の不足・見つからないVCを確認',default:!!s.issuesOnly}]:[]),
-    {value:'open-jev',label:'Jevを試す',description:'文章の確認（無料）と接続試験（有料）'},{value:'diagnostics-help',label:'対処の手順',description:'確認結果から次の操作を探す'},{value:'open-security',label:'脆弱性診断',description:'依存パッケージの診断画面を開く'}];
+    ...(s.diagnosticTab==='dice'?[]:[{value:'open-jev',label:'Jevを試す',description:'文章の確認（無料）と接続試験（有料）'}]),{value:'diagnostics-help',label:'対処の手順',description:'確認結果から次の操作を探す'},{value:'open-security',label:'脆弱性診断',description:'依存パッケージの診断画面を開く'}];
   if(s.view==='diagnostics-help')return [{value:'nav-vc',label:'VC設定',description:'ロビーと行き先を確認する'},{value:'nav-audio',label:'音声設定',description:'参加告知・音量・導入手順'},{value:'open-runtime',label:'ENV・起動設定',description:'読み上げの有効化・スレッド数'}];
   return [];
 }
@@ -99,7 +100,7 @@ export function diagnosticsScreen(s){
   }else if(tab==='audio'){
     body+=`**音声告知** ${d.voiceEnabled?'ON':'OFF'}\n${Object.entries(voiceLabels).map(([key,label])=>`${d.voice[key]?'✓':'?'} ${label} · ${d.voice[key]?'確認済み':'未確認・不足'}`).join('\n')}\n\n${d.backup?`**バックアップ読み上げ**\n起動設定 ${d.backup.enabled?'ON':'OFF'} · ${d.backup.active?'使用中':'停止中'}\n${playbackSummary(d.backup.stats)}${d.backup.active?'操作は /menu → 読み上げ から。':d.backup.enabled?'VCに参加し、読みたいチャンネルで /menu → 読み上げ → 開始。':'有効化は音声設定の手順から確認できます。'}\n\n`:''}${d.backup?.lastFailure?`**直前の停止**\n${backupFailureSummary(d.backup.lastFailure)}\n\n`:''}ファイルの存在の確認結果です。PythonをPATHから使う場合は未確認と表示されます。合成・変換の処理速度は「速度を測る」から確認できます。VC接続・再生試験は含みません。`;state=d.backup?.lastFailure?'warning':'normal';
   }else if(tab==='dice'){
-    body+=d.dice?`**チャットダイス** ${d.dice.enabled?'ON':'OFF'}\n${d.dice.fullContent?'通常投稿に対応しています。':'Botメンション付き投稿に対応。通常投稿を使うにはPortalでMessage Content Intentを有効にして再起動します。'}\n\n${judge?diceJudgeSummary(judge):'Jevの状態は未確認です。'}\n\n「Jevを試す」で文章の確認（無料）と接続試験（有料）ができます。`:'ダイスの状態は未確認です。';
+    body+=d.dice?`**チャットダイス** ${d.dice.enabled?'ON':'OFF'}\n${d.dice.fullContent?'通常投稿に対応しています。':'Botメンション付き投稿に対応。通常投稿を使うにはPortalでMessage Content Intentを有効にして再起動します。'}\n\n${d.dice.activity?diceActivitySummary(d.dice.activity)+'\n\n':''}${judge?diceJudgeSummary(judge,{compact:true}):'Jevの状態は未確認です。'}\n\n診断を開くだけではAPIを呼びません。「Jevを試す」では判定分布・文章確認は無料、接続試験は有料です。`:'ダイスの状態は未確認です。';
   }else if(tab==='response'){
     state=timing?.failed?'warning':'normal';body+=interactionSummary(timing);
   }else if(tab==='channels'){
@@ -110,6 +111,7 @@ export function diagnosticsScreen(s){
   return payload(`動作診断 / ${diagnosticTabs[tab]}`,body,{state,components:[
     actionPicker(`admin:${s.id}:diagnostics-action`,diagnosticActions({...s,view:'diagnostics',diagnosticTab:tab}),'表示・対処を選ぶ'),
     ...(pages>1?[new ActionRowBuilder().addComponents(b('diagnostics-prev','前のページ').setDisabled(s.page===0),b('diagnostics-next','次のページ').setDisabled(s.page===pages-1))]:[]),
+    tab==='dice'?new ActionRowBuilder().addComponents(b('open-jev','Jevを試す').setStyle(ButtonStyle.Primary),b('diagnose','診断を更新')):
     new ActionRowBuilder().addComponents(b('diagnose','診断を更新').setStyle(tab==='audio'?ButtonStyle.Secondary:ButtonStyle.Primary),b('measure-voice','速度を測る').setStyle(tab==='audio'?ButtonStyle.Primary:ButtonStyle.Secondary)),
     new ActionRowBuilder().addComponents(b('nav-category-operations','運用・管理へ')),
   ]});

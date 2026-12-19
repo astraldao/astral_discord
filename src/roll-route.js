@@ -4,7 +4,7 @@ import {advancedRollCandidate} from './dice-expression.js';
 export const diceHelpMessage='1D100・3D10など、振りたいダイスの式を付けて投稿してください。サイゼロールも使えます。';
 const related=source=>/(?:サイゼロール|ダイス(?![ケけキき])|だいす(?![きキけケ])|サイコロ(?![ジじ]|ステーキ)|さいころ(?![じジ]|ステーキ)|(?<!スク)ロール(?=$|[!?？。、\s]|を|で|の|に|は|が|って|して|お願い|おねがい|ふって|振って|ください))/u.test(source);
 const tooLong=text=>text.length>=30&&(text.length>2*29||[...text].length>=30);
-const roleContext=/(?:ロール(?:を|の|が|は)?(?:付与|付け|つけ|外し|はずし|削除|設定|変更|管理|追加|ください|下さい|欲しい|ほしい|権限|作成|取得|色|もらえ|貰え|プレイ)|(?:サーバー|管理者|権限|参加者|認証|通知|自動|リアクション)(?:の)?ロール|(?:ダイス|サイコロ|ロール)(?:bot|ボット)(?:の|を|が)?(?:設定|権限|招待|導入|追加|停止|起動))/iu;
+const roleContext=/(?:(?:シナモン|バター|テーブル|パン|チョコ|スイス|恵方|トイレット|キッチン)ロール|ロール(?:を|の|が|は)?(?:付与|付け|つけ|外し|はずし|削除|設定|変更|管理|追加|ください|下さい|欲しい|ほしい|権限|作成|取得|色|もらえ|貰え|プレイ)|(?:サーバー|管理者|権限|参加者|認証|通知|自動|リアクション)(?:の)?ロール|(?:ダイス|サイコロ|ロール)(?:bot|ボット)(?:の|を|が)?(?:設定|権限|招待|導入|追加|停止|起動))/iu;
 // One route for the chat handler, the API guard and the local admin preview.
 // Only the preview reason is safe to retain. Never retain a route with its input.
 function classify(content){
@@ -17,7 +17,7 @@ function classify(content){
   if(!hasFormula&&!/(?:ダイス|だいす|サイコロ|さいころ|ロール)/u.test(normalized))return 'unrelated';
   const source=rollText(visible);if(!source)return 'protected';
   const matches=diceExpressions(source),advanced=advancedRollCandidate(source),hasSaize=source.includes('サイゼロール');
-  if(!matches.length&&!advanced&&(!related(source)||(!hasSaize&&roleContext.test(source))))return 'unrelated';
+  if(!matches.length&&!advanced&&(!related(source)||(!hasSaize&&(roleContext.test(source.replace(/\s+/gu,''))||/^ロール\s*(?:を\s*)?(?:お願い|おねがい)(?:します)?[!。]*$/u.test(source)))))return 'unrelated';
   const local=saizeRequest(source)??diceRequest(source);if(local)return {kind:'local',request:local};
   if(clearlyNotRoll(source))return 'nonrequest';
   if(!matches.length&&!hasSaize&&rollWords(source)&&/(?:振って|ふって|振っといて|ふっといて|回して|まわして|転がして|ころがして|ロールして|ろーるして|お願い|おねがい|roll)/iu.test(source))return {kind:'local',request:{error:diceHelpMessage}};
