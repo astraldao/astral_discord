@@ -256,7 +256,7 @@ function settingsChanged(stage) {
     },openVc:i=>choose(i),openRead:(i,action)=>backupReader.handle(i,action),openGame:i=>blackjack.lobby(i),openProfile:i=>profile.open(i),openWallet:i=>chipAccount.openSelf(i),openCalendar:i=>sharedSchedules.open(i),openWorkshop:i=>imageWorkshop.open(i)});
     trpg=createTrpgController({store:trpgStore,guild,active:()=>!stopping});
     restarts=createRestartController({guild,access:globalAccess,store:runtimeEnv,rpc:updateClient,supported:env.ASTRAL_RESTART_PROTOCOL==='1'&&process.connected,blocker:maintenanceBlocker});
-    runtimeSettings=createRuntimeEnvController({guild,access:globalAccess,store:runtimeEnv});
+    runtimeSettings=createRuntimeEnvController({guild,access:globalAccess,store:runtimeEnv,active:()=>!stopping});
     admin=createAdminController({settings,guild,shortcuts,homeStatus:()=>({
       version:botVersion,entries:pending.size,speech:backupReader.active,paused:backupReader.state?.paused,
       waiting:backupReader.state?.queue.length,voiceStopped:!backupReader.active&&!!backupReader.lastFailure,
