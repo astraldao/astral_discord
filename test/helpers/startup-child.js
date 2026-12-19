@@ -17,8 +17,8 @@ for(const guild of [main,other])guild.commands={create:async c=>c,fetch:async()=
   if(guild===other)setImmediate(()=>send('sub-registered'));
   return new Collection();
 }};
-main.channels.cache.set(A,{id:A,type:ChannelType.GuildVoice,messages:{
- async fetch(){return {id:M,async edit(){send('editing-lobby');await edit.promise;}};}
+main.channels.cache.set(A,{id:A,guildId:G,type:ChannelType.GuildVoice,messages:{
+ async fetch(){return {id:M,channelId:A,author:{id:B},components:[{components:[{customId:'vc:open'}]}],async edit(){send('editing-lobby');await edit.promise;}};}
 }});
 main.channels.cache.set(D,{id:D,type:ChannelType.GuildText,guildId:G,permissionsFor:()=>({has:()=>true}),messages:{
  async fetch(){return {id:T,author:{id:B},channelId:D,components:[{components:[{customId:`schedule:panel:${post}`}]}],async edit(){send('editing-calendar');}};}

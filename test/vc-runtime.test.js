@@ -13,9 +13,10 @@ async function fixture(t,activity=()=>()=>{}){
   t.after(()=>rm(root,{recursive:true,force:true}));
   const {g,admin}=fakeGuild(G);
   g.commands={fetch:async()=>new Collection(),create:async command=>command};
+  const sharedResources=createSharedBotResources();
   const runtime=await createGuildRuntime({
     guild:g,root,env:{GUILD_ID:G},client:{options:{intents:{has:()=>true}},user:{id:B}},
-    sharedResources:createSharedBotResources(),
+    sharedResources,
     resourcePresence:{activity,track:async operation=>operation()},
     runtimeEnv:{tail:Promise.resolve()},updateClient:{request:async()=>({})},
     diceJudge:{enabled:false},voiceProbe:{busy:false},botVersion:'test',
@@ -23,7 +24,7 @@ async function fixture(t,activity=()=>()=>{}){
   });
   t.after(async()=>{runtime.freeze();await runtime.drain();});
   runtime.activate();
-  return {runtime,g,admin};
+  return {runtime,g,admin,queue:sharedResources.entryQueue};
 }
 
 test('VC callbacks acknowledge before presence bookkeeping and skip a second callback after 10062 or 40060',async t=>{
@@ -156,8 +157,10 @@ test('typing in a slash option never leaves a screen, changes presence, consumes
   assert.match(JSON.stringify(result),/ボタン配置/);assert.equal(calls,1);
 });
 
-async function reservation(t,{block=false,onMove,onRefresh}={}){
-  const {runtime,g,admin}=await fixture(t);
+async function reservation(t,{block=false,queued=false,onMove,onRefresh}={}){
+  const {runtime,g,admin,queue}=await fixture(t);
+  const gate=Promise.withResolvers();
+  if(queued){void queue.add(()=>gate.promise);t.after(()=>gate.resolve());}
   await runtime.settings.update(c=>{c.lobbyId=A;c.targetIds=[D];c.voice=false;c.seconds=3;});
   const reached=Promise.withResolvers(),done=Promise.withResolvers(),first=Promise.withResolvers(),release=Promise.withResolvers();
   t.after(()=>release.resolve());
@@ -176,7 +179,7 @@ async function reservation(t,{block=false,onMove,onRefresh}={}){
   };
   function control(customId,values,id='entry',user=U){
     return {id,user:{id:user},guildId:G,channelId:A,customId,values,message:{id,flags:{has:()=>true}},
-      isChatInputCommand:()=>false,isButton:()=>!values,isStringSelectMenu:()=>!!values,
+      isChatInputCommand:()=>false,isButton:()=>!values,isStringSelectMenu:()=>!!values,isAnySelectMenu:()=>!!values,isModalSubmit:()=>false,
       async deferUpdate(){this.deferred=true;},async deferReply(){this.deferred=true;},
       async editReply(m){this.result=m;},async reply(m){this.result=m;this.replied=true;}};
   }
@@ -189,7 +192,7 @@ async function reservation(t,{block=false,onMove,onRefresh}={}){
   };
   const click=async(...args)=>{const i=control(...args);await runtime.interaction(i);return i;};
   await runtime.interaction(select);await first.promise;
-  return {g,runtime,room,admin,click,sent,publicEdits,attempts,done:done.promise,moved:reached.promise,release:()=>release.resolve(),counts:()=>[publicCount,refreshes,botChecks]};
+  return {g,runtime,room,admin,click,sent,publicEdits,attempts,proceed:()=>gate.resolve(),done:done.promise,moved:reached.promise,release:()=>release.resolve(),counts:()=>[publicCount,refreshes,botChecks]};
 }
 test('a stalled reservation view does not delay the move and late progress never replaces a terminal edit',{timeout:12000},async t=>{
   const f=await reservation(t,{block:true});
@@ -249,4 +252,37 @@ test('old move grants cannot cover a second transition or an unrelated lobby, an
     await ctx.runtime.voice({channelId:A},after);
     assert.deepEqual(moves,[A,A]);
   }
+});
+
+test('real queued admissions survive a dice change and another VC being removed, but removing their own target cancels only that entry',{timeout:13000},async t=>{
+  const other='777777777777777777';
+  async function attempt(kind){
+    const f=await reservation(t,{queued:true});
+    f.g.channels.cache.set(A,{id:A,permissionsFor:()=>({has:()=>true})});
+    const act=(i,key,values)=>{
+      const control=i.result.components.flatMap(row=>row.toJSON().components).find(b=>b.custom_id?.split(':')[2]===key);
+      assert.ok(control,`missing ${key}`);return f.click(control.custom_id,values);
+    };
+    if(kind==='dice'){
+      const page=await f.click('admin:open-feature:nav-overview');
+      await act(page,'toggle-dice');
+      assert.equal(f.runtime.settings.chatDiceEnabled,false);
+    }else{
+      await f.runtime.settings.update(c=>{c.targetIds.push(other);});
+      const panel=await f.click('admin:open-feature:nav-vc');
+      const targets=await act(panel,'pick-remove');
+      const review=await act(targets,'remove',[kind==='mine'?D:other]);
+      assert.match(JSON.stringify(review.result),kind==='mine'?/取り消されます/:/取り消される入室予約はありません/);
+      await act(review,'save');assert.deepEqual(f.runtime.settings.get().targetIds,[kind==='mine'?other:D]);
+    }
+    f.proceed();
+    if(kind==='mine'){
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.match(JSON.stringify(f.sent.at(-1)),/予約を取り消しました/);
+      assert.deepEqual(f.attempts,[]);
+    }else{
+      await f.done;assert.deepEqual(f.attempts,[D]);
+    }
+  }
+  await Promise.all(['dice','other','mine'].map(attempt));
 });

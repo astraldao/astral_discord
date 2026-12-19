@@ -1,3 +1,4 @@
+import {entryAffected} from './admin-settings.js';
 import {createPanelStartup} from './startup.js';
 import {createInteractionTiming} from './interaction-timing.js';
 import {suggestCommand} from './command-search.js';
@@ -206,9 +207,16 @@ async function choose(interaction) {
   if(choices.length>125)throw new EntryError('入室先VCの数を125個以下にしてください。');
   await interaction.editReply(destinationScreen(choices,c.seconds,interaction.customId));
 }
-function settingsChanged() {
-  revision++;
-  for(const job of pending.values())if(!job.moving){
+let entryChange;
+function blockEntries(stage){
+  entryChange=stage;
+  return ()=>{if(entryChange===stage)entryChange=undefined;};
+}
+const pendingTickets=stage=>[...pending.values()].filter(job=>!job.moving&&!job.abort.signal.aborted&&entryAffected(stage,job.channelId)).map(job=>job.ticket);
+function settingsChanged(stage) {
+  // A removed VC only affects its own queue. Other rooms keep their countdown.
+  if(stage.action!=='remove')revision++;
+  for(const job of pending.values())if(!job.moving&&entryAffected(stage,job.channelId)){
     cancelJob(job,'設定が変更されたため予約を取り消しました。行き先を選び直してください。');
     if(!job.started)trackEdits(status(job,'✧  予約を取り消しました',job.abort.signal.reason.message,[openButton()]));
   }
@@ -250,7 +258,7 @@ function settingsChanged() {
       version:botVersion,entries:pending.size,speech:backupReader.active,paused:backupReader.state?.paused,
       waiting:backupReader.state?.queue.length,voiceStopped:!backupReader.active&&!!backupReader.lastFailure,
       restart:guild.id===env.GUILD_ID&&runtimeEnv.snapshot?.().pending===true,
-    }),securityScan:createSecurityScan(),refreshPanel,changed:settingsChanged,pendingCount:()=>[...pending.values()].filter(job=>!job.moving && !job.abort.signal.aborted).length,openDensuke:i=>densuke.open(i),openTrpg:i=>trpg.open(i),openForum:i=>forumTags.open(i),openChips:i=>chipAccount.openAdmin(i),openSchedule:i=>schedule.openAdmin(i),openUpdates:i=>versions.open(i),openBanner:i=>banner.open(i),openRuntime:i=>runtimeSettings.open(i),openRestart:i=>restarts.open(i),openPerformance:i=>speedMeasurements.open(i),openServers:i=>network.ui.open(i),jevTest:diceJudge,diagnose:createDiagnostics({settings,guild,startup:panels.snapshot,interactionTiming:timing.snapshot,diceState:()=>({enabled:settings.chatDiceEnabled,fullContent:client.options.intents.has(GatewayIntentBits.MessageContent),judge:diceJudge.snapshot()}),version:botVersion,pendingCount:()=>pending.size,backupState:()=>({enabled:backupEnabled,active:backupReader.active,lastFailure:backupReader.lastFailure,metrics:backupReader.state?.metrics,waiting:backupReader.state?.queue.length,paused:backupReader.state?.paused})})});
+    }),securityScan:createSecurityScan(),refreshPanel,changed:settingsChanged,pendingTickets,blockEntries,openDensuke:i=>densuke.open(i),openTrpg:i=>trpg.open(i),openForum:i=>forumTags.open(i),openChips:i=>chipAccount.openAdmin(i),openSchedule:i=>schedule.openAdmin(i),openUpdates:i=>versions.open(i),openBanner:i=>banner.open(i),openRuntime:i=>runtimeSettings.open(i),openRestart:i=>restarts.open(i),openPerformance:i=>speedMeasurements.open(i),openServers:i=>network.ui.open(i),jevTest:diceJudge,diagnose:createDiagnostics({settings,guild,startup:panels.snapshot,interactionTiming:timing.snapshot,diceState:()=>({enabled:settings.chatDiceEnabled,fullContent:client.options.intents.has(GatewayIntentBits.MessageContent),judge:diceJudge.snapshot()}),version:botVersion,pendingCount:()=>pending.size,backupState:()=>({enabled:backupEnabled,active:backupReader.active,lastFailure:backupReader.lastFailure,metrics:backupReader.state?.metrics,waiting:backupReader.state?.queue.length,paused:backupReader.state?.paused})})});
     interactionHandlers=createInteractionHandlers({serverNetwork:network.ui,mainMenu,backupReader,speedMeasurements,restarts,runtimeSettings,banner,imageWorkshop,versions,admin,densuke,trpg,profile,forumTags,sharedSchedules,schedule,blackjack,casino,rps,four,chipAccount,chipTools});
 async function interaction(interaction) {
   if (!ready || interaction.guildId !== guild.id) return;
@@ -319,12 +327,14 @@ async function interaction(interaction) {
     if (pending.has(interaction.user.id)) throw new EntryError('すでに入室待ちです。先にキャンセルしてください。');
     if (queue.size >= 20) throw new EntryError('入室待ちが多いため、少し後でお試しください。');
     if(!/^vc:select:[0-4]$/u.test(interaction.customId)||interaction.values?.length!==1)throw new EntryError('入室先を選び直してください。');
-    const job = {userId:interaction.user.id,channelId:interaction.values[0],progress:entryProgress(message=>interaction.editReply(message)), interaction, abort:new AbortController(), moving:false,revision,config:configured()};
+    const job = {ticket:Symbol(),userId:interaction.user.id,channelId:interaction.values[0],progress:entryProgress(message=>interaction.editReply(message)), interaction, abort:new AbortController(), moving:false,revision,config:configured()};
     await validate(job);
     if (stopping) throw new EntryError('Botを終了しています。');
     if (pending.has(job.userId)) throw new EntryError('すでに入室待ちです。');
     if(queue.size>=20||finalEdits.size>=20)throw new EntryError('入室待ちが多いため、少し後でお試しください。');
     job.channelName??='選択したVC';
+    if(entryChange&&entryAffected(entryChange,job.channelId))throw new EntryError('入室設定を保存しています。少し待ってから選び直してください。');
+    if(job.revision!==revision||!configured().targetIds.includes(job.channelId))throw new EntryError('入室設定が変わりました。行き先を選び直してください。');
     pending.set(job.userId,job);
     void queue.add(()=>run(job),{signal:job.abort.signal,onPosition:ahead=>{
       if(job.started || job.abort.signal.aborted)return;

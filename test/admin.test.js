@@ -8,13 +8,28 @@ const permissions=new PermissionsBitField(P.Administrator);
 const canAdmin=i=>i.memberPermissions.has(P.Administrator);
 function fixture(){
   let c=defaults(),reservations=0,changes=0;
-  const settings={get:()=>structuredClone(c),async update(fn){const next=structuredClone(c);fn(next);c=next;return settings.get();}};
-  const guild={channels:{cache:new Map(),async fetch(){return {type:2,permissionsFor:()=>({has:()=>true})};}},members:{me:{}}};
+  const settings={get:()=>structuredClone(c),async update(fn,check,beforeReplace){await check?.();const next=structuredClone(c);fn(next);await check?.();beforeReplace?.();c=next;return settings.get();}};
+  const guild={id,channels:{cache:new Map(),async fetch(key){return {id:key,guildId:id,type:2,permissionsFor:()=>({has:()=>true})};}},members:{me:{},fetchMe:async()=>({})}};
   const controller=createAdminController({settings,guild,access:async i=>canAdmin(i),refreshPanel:async()=>{},changed:()=>changes++,pendingCount:()=>reservations});
   const interaction=(customId,extra={})=>({customId,user:{id:'owner'},memberPermissions:permissions,deferred:false,replied:false,
     isChatInputCommand:()=>!customId,isModalSubmit:()=>customId?.includes('submit-')??false,message:{},
     async deferReply(){this.deferred=true;},async deferUpdate(){this.deferred=true;},async editReply(m){this.result=m;},async reply(m){this.replied=true;this.result=m;},async showModal(m){this.modal=m;},...extra});
   return {settings,guild,controller,interaction,setReservations:n=>reservations=n,changes:()=>changes};
+}
+function control(f,s,name,extra={},view=s.view){
+  if(view!==s.view){s.view=view;s.page=0;}
+  const menu=adminScreen(s,f.settings.get());
+  const all=menu.components.flatMap(r=>r.toJSON().components);
+  const item=all.find(c=>c.custom_id?.split(':')[2]===name)??all.find(c=>c.options?.some(o=>o.value===name));
+  assert.ok(item,`missing ${name} button on ${view}`);
+  return f.interaction(item.custom_id,item.options?.some(o=>o.value===name)?{values:[name],...extra}:extra);
+}
+async function submit(f,s,kind,value){
+  const action=kind==='word'?'form-new-word':'form-'+kind;
+  const open=control(f,s,action);await f.controller.handle(open);
+  assert.ok(open.modal);
+  const i=f.interaction(open.modal.toJSON().custom_id,{fields:{getTextInputValue:key=>typeof value==='object'?value[key]:value}});
+  await f.controller.handle(i);return i;
 }
 test('all admin pages, largest lists and modals serialize within Discord limits',()=>{
   const s=new AdminSessions().create('owner'),c=defaults();
@@ -64,7 +79,7 @@ test('settings retain existing data and reject invalid changes',()=>{
 });
 test('deletion requires confirmation, back discards changes, stale saves never overwrite',async()=>{
   const f=fixture(),s=f.controller.sessions.create('owner');s.view='vc';
-  const act=(name,extra)=>f.interaction(`admin:${s.id}:${name}`,extra);
+  const act=(name,extra)=>name==='remove'?control(f,s,name,extra,'pick-remove'):name==='save'?control(f,s,name,extra):f.interaction(`admin:${s.id}:${name}`,extra);
   await f.controller.handle(act('remove',{values:[target]}));
   assert.equal(f.settings.get().targetIds.length,1);assert.ok(s.stage);
   await f.controller.handle(act('nav-vc'));assert.equal(s.stage,null);
@@ -76,31 +91,31 @@ test('deletion requires confirmation, back discards changes, stale saves never o
 });
 test('active reservations require confirmation and every interaction rechecks admin permissions',async()=>{
   const f=fixture(),s=f.controller.sessions.create('owner');s.view='audio';f.setReservations(2);
-  await f.controller.handle(f.interaction(`admin:${s.id}:toggle-voice`));
+  await f.controller.handle(control(f,s,'toggle-voice'));
   assert.equal(f.settings.get().voice,true);assert.ok(s.stage);
-  await f.controller.handle(f.interaction(`admin:${s.id}:save`,{memberPermissions:new PermissionsBitField()}));
+  await f.controller.handle(control(f,s,'save',{memberPermissions:new PermissionsBitField()}));
   assert.equal(f.settings.get().voice,true);
-  await f.controller.handle(f.interaction(`admin:${s.id}:save`));assert.equal(f.settings.get().voice,false);
+  await f.controller.handle(control(f,s,'save'));assert.equal(f.settings.get().voice,false);
 });
 test('valid modal submits save to the same screen with current values',async()=>{
   const f=fixture(),s=f.controller.sessions.create('owner');s.view='vc';
-  await f.controller.handle(f.interaction(`admin:${s.id}:submit-seconds`,{fields:{getTextInputValue:()=> '8'}}));
+  await submit(f,s,'seconds','8');
   assert.equal(f.settings.get().seconds,8);assert.equal(s.view,'vc');assert.equal(f.changes(),1);
 });
 test('new reservation arriving during save requires confirmation instead of being silently cancelled',async()=>{
   const f=fixture(),s=f.controller.sessions.create('owner');s.view='audio';
   const update=f.settings.update;
-  f.settings.update=async fn=>{f.setReservations(1);return update(fn);};
-  await f.controller.handle(f.interaction(`admin:${s.id}:submit-volume`,{fields:{getTextInputValue:()=> '20'}}));
+  f.settings.update=async (...args)=>{f.setReservations(1);return update(...args);};
+  await submit(f,s,'volume','20');
   assert.equal(f.settings.get().volume,30);assert.ok(s.stage);assert.equal(f.changes(),0);
-  await f.controller.handle(f.interaction(`admin:${s.id}:save`));assert.equal(f.settings.get().volume,20);
+  await f.controller.handle(control(f,s,'save'));assert.equal(f.settings.get().volume,20);
 });
 test('forms are opened without deferring the interaction and denied channel permissions never save',async()=>{
   const f=fixture(),s=f.controller.sessions.create('owner');s.view='vc';
-  const form=f.interaction(`admin:${s.id}:form-seconds`);
+  const form=control(f,s,'form-seconds');
   await f.controller.handle(form);assert.ok(form.modal);assert.equal(form.deferred,false);
-  f.guild.channels.fetch=async()=>({type:2,permissionsFor:()=>({has:()=>false})});
-  await f.controller.handle(f.interaction(`admin:${s.id}:add`,{values:['333333333333333333']}));
+  f.guild.channels.fetch=async key=>({id:key,guildId:id,type:2,permissionsFor:()=>({has:()=>false})});
+  await f.controller.handle(control(f,s,'add',{values:['333333333333333333']},'pick-add'));
   assert.deepEqual(f.settings.get().targetIds,[target]);assert.equal(f.changes(),0);
 });
 test('setup guidance and unavailable install/delete actions reflect actual configuration',()=>{
@@ -114,36 +129,36 @@ test('setup guidance and unavailable install/delete actions reflect actual confi
 test('invalid setting inputs are retained for correction without being persisted',async()=>{
   const f=fixture(),s=f.controller.sessions.create('owner');s.view='vc';
   const act=(a,extra)=>f.interaction(`admin:${s.id}:${a}`,extra);
-  await f.controller.handle(act('submit-seconds',{fields:{getTextInputValue:()=> '20'}}));
+  await submit(f,s,'seconds','20');
   assert.equal(f.settings.get().seconds,5);
-  const form=act('form-seconds');await f.controller.handle(form);
+  const form=control(f,s,'form-seconds');await f.controller.handle(form);
   assert.equal(form.modal.toJSON().components[0].components[0].value,'20');
-  await f.controller.handle(act('submit-seconds',{fields:{getTextInputValue:()=> '8'}}));
+  await f.controller.handle(f.interaction(form.modal.toJSON().custom_id,{fields:{getTextInputValue:()=> '8'}}));
   assert.equal(f.settings.get().seconds,8);assert.equal(s.formDraft,undefined);
   s.view='words';
-  await f.controller.handle(act('submit-word',{fields:{getTextInputValue:key=>key==='surface'?'Astral':'invalid'}}));
+  await submit(f,s,'word',{surface:'Astral',reading:'invalid'});
   assert.equal(f.settings.get().words.length,0);
-  const word=act('form-word');await f.controller.handle(word);
+  const word=f.interaction(`admin:${s.id}:form-word:${s.settingControl.token}`);await f.controller.handle(word);
   assert.equal(word.modal.toJSON().components[0].components[0].value,'Astral');assert.equal(word.modal.toJSON().components[1].components[0].value,'invalid');
   await f.controller.handle(act('nav-audio'));assert.equal(s.formDraft,undefined);
 });
 test('editing a dictionary entry prefills values, renames in place and clears editing context',async()=>{
   const f=fixture();await f.settings.update(c=>c.words=[{surface:'Astral',reading:'アストラル'},{surface:'Other',reading:'アザー'}]);const s=f.controller.sessions.create('owner');s.view='words';
-  const edit=f.interaction(`admin:${s.id}:word-edit`,{values:['Astral']});await f.controller.handle(edit);assert.ok(edit.modal);assert.equal(edit.deferred,false);
+  const edit=control(f,s,'word-edit',{values:['Astral']});await f.controller.handle(edit);assert.ok(edit.modal);assert.equal(edit.deferred,false);
   assert.deepEqual(edit.modal.toJSON().components.map(r=>r.components[0].value),['Astral','アストラル']);
-  await f.controller.handle(f.interaction(`admin:${s.id}:submit-word:${s.wordModal.token}`,{fields:{getTextInputValue:k=>k==='surface'?'Astral New':'あすとらる'}}));
+  await f.controller.handle(f.interaction(`admin:${s.id}:submit-word:${s.settingModal.token}`,{fields:{getTextInputValue:k=>k==='surface'?'Astral New':'あすとらる'}}));
   assert.equal(f.settings.get().words.length,2);assert.ok(!f.settings.get().words.some(w=>w.surface==='Astral'));assert.ok(f.settings.get().words.some(w=>w.surface==='Astral New'&&w.reading==='アストラル'));assert.equal(s.wordEditSurface,undefined);
 });
 test('dictionary rename rejects conflicting entries and keeps invalid input for correction',async()=>{
   const f=fixture();await f.settings.update(c=>c.words=[{surface:'Astral',reading:'アストラル'},{surface:'Other',reading:'アザー'}]);const s=f.controller.sessions.create('owner');s.view='words';
-  const act=(a,extra)=>f.interaction(`admin:${s.id}:${a}${a==='submit-word'?':'+s.wordModal?.token:''}`,extra);await f.controller.handle(act('word-edit',{values:['Astral']}));
+  const act=(a,extra)=>a==='submit-word'?f.interaction(`admin:${s.id}:${a}:${s.settingModal.token}`,extra):a==='form-word'?f.interaction(`admin:${s.id}:form-word:${s.settingControl.token}`):control(f,s,a,extra);await f.controller.handle(act('word-edit',{values:['Astral']}));
   await f.controller.handle(act('submit-word',{fields:{getTextInputValue:k=>k==='surface'?'Other':'アストラル'}}));assert.equal(f.settings.get().words[0].surface,'Astral');assert.equal(f.settings.get().words[1].reading,'アザー');
   const fix=act('form-word');await f.controller.handle(fix);assert.equal(fix.modal.toJSON().components[0].components[0].value,'Other');assert.equal(s.wordEditSurface,'Astral');
   const fresh=act('form-new-word');await f.controller.handle(fresh);assert.equal(s.wordEditSurface,undefined);assert.ok(fresh.modal.toJSON().components.every(r=>!r.components[0].value));
 });
 test('old dictionary edit forms cannot overwrite a different entry or a concurrent correction',async()=>{
   const f=fixture();await f.settings.update(c=>c.words=[{surface:'Astral',reading:'アストラル'},{surface:'Other',reading:'アザー'}]);const s=f.controller.sessions.create('owner');s.view='words';
-  const edit=async(surface)=>{const i=f.interaction(`admin:${s.id}:word-edit`,{values:[surface]});await f.controller.handle(i);return i.modal.toJSON().custom_id;};
+  const edit=async(surface)=>{const i=control(f,s,'word-edit',{values:[surface]});await f.controller.handle(i);return i.modal.toJSON().custom_id;};
   const old=await edit('Astral'),current=await edit('Other');
   const submit=async(customId)=>f.controller.handle(f.interaction(customId,{fields:{getTextInputValue:k=>k==='surface'?'Mistaken':'ミステイク'}}));
   await submit(old);assert.deepEqual(f.settings.get().words.map(w=>w.surface),['Astral','Other']);

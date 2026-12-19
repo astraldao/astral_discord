@@ -30,7 +30,7 @@ async function fixture(){
   let c=config(),allowed=true,writes=0,changed=0;const calls=[];
   const settings={get:()=>structuredClone(c),async update(fn,guard){await guard?.();const next=structuredClone(c);fn(next);await guard?.();c=next;writes++;}};
   const hooks=Object.fromEntries(['openDensuke','openTrpg','openForum','openChips','openSchedule','openUpdates','openBanner','openRuntime','openRestart','diagnose'].map(key=>[key,async()=>{calls.push(key);return {};} ]));
-  const controller=createAdminController({settings,guild:{channels:{cache:new Map(),fetch:async()=>({type:2,permissionsFor:()=>({has:()=>true})})},members:{me:{}}},refreshPanel:async()=>{},changed:()=>changed++,pendingCount:()=>0,access:async()=>allowed,...hooks});
+  const controller=createAdminController({settings,guild:{id:LOBBY,channels:{cache:new Map(),fetch:async id=>({id,guildId:LOBBY,type:2,permissionsFor:()=>({has:()=>true})})},members:{me:{},fetchMe:async()=>({})}},refreshPanel:async()=>{},changed:()=>changed++,pendingCount:()=>0,access:async()=>allowed,...hooks});
   await controller.handle(interaction());const s=[...controller.sessions.sessions.values()][0];
   const act=async(action,values,user='owner',channelId='channel')=>{const i=interaction(`admin:${s.id}:${action}`,values,user,channelId);await controller.handle(i);return i;};
   return {controller,s,act,settings,calls,allowed:v=>allowed=v,writes:()=>writes,changed:()=>changed};
@@ -60,8 +60,8 @@ test('settings previews describe normalized before/after values without writing,
   const c=config(),before=structuredClone(c);
   assert.match(settingChangeDescription(c,'volume','40'),/30% → 40%/);assert.match(settingChangeDescription(c,'lobby',NEXT),new RegExp(`${LOBBY}.*${NEXT}`));assert.match(settingChangeDescription(c,'chatDice',false),/ON → OFF/);
   assert.match(settingChangeDescription(c,'word-add',{surface:'ＡＳＴＲＡＬ',reading:'あすとらる'}),/ASTRAL：アストラル/);assert.deepEqual(c,before);
-  const f=await fixture();await f.act('nav-audio');const result=await f.act('toggle-voice');assert.equal(f.settings.get().voice,false);assert.match(body(result.result),/ON → OFF/);assert.equal(f.writes(),1);
-  await f.act('lobby',[NEXT]);assert.equal(f.settings.get().lobbyId,LOBBY);assert.match(f.s.stage.description,new RegExp(`${LOBBY}.*${NEXT}`));await f.act('nav-vc');assert.equal(f.settings.get().lobbyId,LOBBY);
+  const f=await fixture();await f.act('nav-audio');const result=await f.act(`toggle-voice:${f.s.settingControl.token}`);assert.equal(f.settings.get().voice,false);assert.match(body(result.result),/ON → OFF/);assert.equal(f.writes(),1);
+  await f.act('pick-lobby');await f.act(`lobby:${f.s.settingControl.token}`,[NEXT]);assert.equal(f.settings.get().lobbyId,LOBBY);assert.match(f.s.stage.description,new RegExp(`${LOBBY}.*${NEXT}`));await f.act('nav-vc');assert.equal(f.settings.get().lobbyId,LOBBY);
 });
 
 test('all user help topics show prerequisites and effect without turning a guide into a mutation',()=>{

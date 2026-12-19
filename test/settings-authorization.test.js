@@ -5,7 +5,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {PermissionsBitField,PermissionFlagsBits as P} from 'discord.js';
 import {SettingsStore} from '../src/settings.js';
-import {createAdminController} from '../src/admin.js';
+import {settingsStamp} from '../src/admin-settings.js';
+import {createAdminController,adminModal} from '../src/admin.js';
 import {createDensukeController,densukeEmailModal} from '../src/densuke-ui.js';
 
 async function queuedChange(flow,change){
@@ -17,10 +18,11 @@ async function queuedChange(flow,change){
     const guild={members:{fetch:async()=>({permissions:new PermissionsBitField(allowed?P.Administrator:0n)})},channels:{cache:new Map(),fetch:async()=>({permissionsFor:()=>({has:()=>true})})}};
     const controller=flow==='email'?createDensukeController({settings,guild}):createAdminController({settings,guild,access:async()=>allowed,changed:()=>changed++,refreshPanel:async()=>{},pendingCount:()=>0});
     const s=controller.sessions.create('owner');Object.assign(s,{channelId:'channel',originChannelId:'channel',phase:'review',event:{name:'PRIVATE EVENT',schedule:'PRIVATE DATE',description:'',password:'',choice:'1'},reviewEmail:'owner@example.com',emailEditBase:'owner@example.com'});
-    if(flow==='confirm')s.stage={action:'volume',value:20,base:JSON.stringify(settings.get()),description:'音量の変更'};
+    if(flow!=='email')s.view='audio';
+    if(flow==='confirm')s.stage={action:'volume',value:'20',base:settingsStamp(settings.get()),description:'音量の変更',token:'review',tickets:[]};
     const gate=new Promise(resolve=>release=resolve),queued=new Promise(resolve=>entered=resolve),update=settings.update.bind(settings);
     settings.tail=gate;settings.update=(...args)=>{entered();return update(...args);};
-    const customId=flow==='email'?densukeEmailModal(s,s.emailEditBase).toJSON().custom_id:`admin:${s.id}:${flow==='confirm'?'save':'submit-volume'}`;
+    const customId=flow==='email'?densukeEmailModal(s,s.emailEditBase).toJSON().custom_id:flow==='confirm'?`admin:${s.id}:save:${s.stage.token}`:adminModal(s,'volume',settings.get()).toJSON().custom_id;
     const i={customId,user:{id:'owner'},channelId:'channel',message:{},isChatInputCommand:()=>false,isModalSubmit:()=>flow!=='confirm',fields:{getTextInputValue:()=>flow==='email'?'new@example.com':'20'},async deferReply(){this.deferred=true;},async deferUpdate(){this.deferred=true;},async editReply(value){this.result=value;},async reply(value){this.result=value;this.replied=true;}};
     const pending=controller.handle(i);await queued;
     if(change==='revoked')allowed=false;
