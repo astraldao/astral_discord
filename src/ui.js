@@ -76,11 +76,11 @@ export const cancelButton=job=>new ActionRowBuilder().addComponents(new ButtonBu
   .setCustomId(`vc:cancel:${job.interaction.id}`).setLabel('入室をキャンセル').setStyle(ButtonStyle.Secondary));
 export function choiceNavigation(page,pages,filter='all') {
   const suffix=filter==='all'?'':`:${filter}`;
-  const refresh=new ButtonBuilder().setCustomId(`vc:page:${page}${suffix}`).setLabel('空き状況を更新').setStyle(ButtonStyle.Secondary);
+  const refresh=new ButtonBuilder().setCustomId(`vc:page:${page}${suffix}`).setLabel(pages>1?'更新':'空き状況を更新').setStyle(ButtonStyle.Secondary);
   return new ActionRowBuilder().addComponents(...(pages>1?[
-    new ButtonBuilder().setCustomId(`vc:page:${page-1}${suffix}`).setLabel('前のページ').setStyle(ButtonStyle.Secondary).setDisabled(page===0),
+    new ButtonBuilder().setCustomId(`vc:page:${page-1}${suffix}`).setLabel('前へ').setStyle(ButtonStyle.Secondary).setDisabled(page===0),
     refresh,
-    new ButtonBuilder().setCustomId(`vc:page:${page+1}${suffix}`).setLabel('次のページ').setStyle(ButtonStyle.Secondary).setDisabled(page>=pages-1)]:[refresh]));
+    new ButtonBuilder().setCustomId(`vc:page:${page+1}${suffix}`).setLabel('次へ').setStyle(ButtonStyle.Secondary).setDisabled(page>=pages-1)]:[refresh]));
 }
 export function waitingCard(name,ahead,seconds) {
   return payload('✦  入室待ち',`**${text(name)}**\n\n${ahead?`順番待ち · あなたの前に **${ahead}人**`:'まもなく参加予告を始めます。'}\n告知の終了から **${seconds}秒後** に入室します。`,{feature:'voice'});

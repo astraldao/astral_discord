@@ -103,8 +103,8 @@ test('VC listing uses registered cached channels and countdown refreshes from Di
   memberReads=0;
   await runtime.interaction({...reply,customId:'vc:select:0',values:[D],isButton:()=>false,isStringSelectMenu:()=>true});
   assert.equal(await moved,D);
-  assert.equal(memberReads,4);
-  assert.equal(channelReads,1);
+  assert.equal(memberReads,3);
+  assert.equal(channelReads,2);
 });
 
 test('ordinary chat checks the current dice setting without copying the settings dictionary',async t=>{
@@ -154,4 +154,99 @@ test('typing in a slash option never leaves a screen, changes presence, consumes
   await runtime.interaction({guildId:G,user:{id:U},channelId:A,isChatInputCommand:()=>true,commandName:'menu',isButton:()=>false,
     options:{getString:()=>null},async deferReply(){this.deferred=true;},async editReply(m){result=m;}});
   assert.match(JSON.stringify(result),/ボタン配置/);assert.equal(calls,1);
+});
+
+async function reservation(t,{block=false,onMove,onRefresh}={}){
+  const {runtime,g,admin}=await fixture(t);
+  await runtime.settings.update(c=>{c.lobbyId=A;c.targetIds=[D];c.voice=false;c.seconds=3;});
+  const reached=Promise.withResolvers(),done=Promise.withResolvers(),first=Promise.withResolvers(),release=Promise.withResolvers();
+  t.after(()=>release.resolve());
+  const sent=[],publicEdits=[],attempts=[];let publicCount=0,refreshes=0,botChecks=0;
+  const room={id:D,type:2,name:'当日の卓',members:new Collection(),permissionsFor:()=>({has:()=>true}),
+    async send(){publicCount++;return {async edit(message){publicEdits.push(message);}};}};
+  admin.displayName='利用者';admin.displayAvatarURL=()=>null;
+  admin.voice={channelId:A,async setChannel(channel){attempts.push(channel.id);reached.resolve();await onMove?.();}};
+  g.members.cache=new Collection([[U,admin]]);
+  g.members.fetchMe=async options=>{assert.equal(options.force,true);botChecks++;return g.members.me;};
+  g.members.fetch=async()=>admin;
+  g.channels.cache.set(D,room);
+  g.channels.fetch=async (id,options)=>{
+    if(id===D&&options?.force){refreshes++;onRefresh?.(room,refreshes);}
+    return g.channels.cache.get(id);
+  };
+  function control(customId,values,id='entry',user=U){
+    return {id,user:{id:user},guildId:G,channelId:A,customId,values,message:{id,flags:{has:()=>true}},
+      isChatInputCommand:()=>false,isButton:()=>!values,isStringSelectMenu:()=>!!values,
+      async deferUpdate(){this.deferred=true;},async deferReply(){this.deferred=true;},
+      async editReply(m){this.result=m;},async reply(m){this.result=m;this.replied=true;}};
+  }
+  const select=control('vc:select:0',[D]);
+  select.editReply=async m=>{
+    sent.push(m);
+    if(sent.length===1){first.resolve();if(block)await release.promise;}
+    const title=m.embeds[0].toJSON().title;
+    if(/入室しました|キャンセルしました|入室を中止|移動結果/.test(title))done.resolve();
+  };
+  const click=async(...args)=>{const i=control(...args);await runtime.interaction(i);return i;};
+  await runtime.interaction(select);await first.promise;
+  return {g,runtime,room,admin,click,sent,publicEdits,attempts,done:done.promise,moved:reached.promise,release:()=>release.resolve(),counts:()=>[publicCount,refreshes,botChecks]};
+}
+test('a stalled reservation view does not delay the move and late progress never replaces a terminal edit',{timeout:12000},async t=>{
+  const f=await reservation(t,{block:true});
+  await f.moved;await new Promise(resolve=>setImmediate(resolve));
+  try{
+    assert.equal(f.sent.length,1);assert.deepEqual(f.counts(),[1,2,2]);
+    assert.equal(f.runtime.voiceBusy(),false);assert.equal(f.runtime.busy(),true);
+  }finally{f.release();}
+  await f.done;assert.equal(f.sent.length,2);assert.match(JSON.stringify(f.sent.at(-1)),/入室しました/);
+  assert.deepEqual(f.attempts,[D]);assert.equal(f.publicEdits.length,1);
+});
+test('another private view can cancel even when its destination is hidden and the original status edit has stalled',{timeout:9000},async t=>{
+  const f=await reservation(t,{block:true});
+  const wrong=await f.click('vc:cancel:entry',undefined,'else','unknown');assert.match(JSON.stringify(wrong.result),/キャンセルできません/);
+  const status=await f.click('vc:open',undefined,'new');assert.match(JSON.stringify(status.result),/当日の卓/);
+  f.room.permissionsFor=member=>({has:()=>member!==f.admin});
+  const hidden=await f.click('vc:open',undefined,'new');
+  assert.doesNotMatch(JSON.stringify(hidden.result),/当日の卓/);
+  const id=hidden.result.components[0].toJSON().components[0].custom_id;
+  assert.equal(id,'vc:cancel:entry');
+  const click=f.click(id,undefined,'new');await new Promise(resolve=>setImmediate(resolve));f.release();
+  const canceled=await click;await f.done;
+  assert.match(JSON.stringify(canceled.result),/キャンセルしました/);
+  assert.match(JSON.stringify(f.sent.at(-1)),/キャンセルしました/);
+  assert.deepEqual(f.attempts,[]);assert.ok(f.publicEdits.length<=1);
+});
+test('fresh revocation and an unconfirmed Discord move both stop without a second attempt',{timeout:12000},async t=>{
+  const [revoked,unknown]=await Promise.all([
+    reservation(t,{onRefresh(room,n){if(n===2)room.permissionsFor=()=>({has:()=>false});}}),
+    reservation(t,{onMove:()=>{throw new Error('PRIVATE_ERROR');}}),
+  ]);
+  await Promise.all([revoked.done,unknown.done]);
+  assert.equal(revoked.attempts.length,0);assert.match(JSON.stringify(revoked.sent.at(-1)),/行き先の登録/);
+  assert.deepEqual(unknown.attempts,[D]);assert.match(JSON.stringify(unknown.sent.at(-1)),/移動結果/);
+  assert.match(JSON.stringify(unknown.publicEdits),/自動で移動し直すことはありません/);
+  assert.doesNotMatch(JSON.stringify([unknown.publicEdits,unknown.sent]),/PRIVATE_ERROR/);
+  let bounced=0;
+  const update={guild:unknown.g,id:U,member:unknown.admin,channelId:D,setChannel:async()=>{bounced++;}};
+  await unknown.runtime.voice({channelId:A},update);
+  assert.equal(bounced,0);
+});
+
+test('old move grants cannot cover a second transition or an unrelated lobby, and a last-second lobby exit stops admission',{timeout:14000},async t=>{
+  const out=Promise.withResolvers();
+  const [other,switched,revoked]=await Promise.all([
+    reservation(t),
+    reservation(t,{onMove:()=>{throw Object.assign(new Error('PRIVATE'),{status:403});}}),
+    reservation(t,{onRefresh(room,n){if(n===2)out.resolve();}}),
+  ]);
+  await out.promise;revoked.admin.voice.channelId=null;
+  await Promise.all([other.done,switched.done,revoked.done]);
+  assert.deepEqual(revoked.attempts,[]);
+  assert.match(JSON.stringify(revoked.sent.at(-1)),/ロビー退出/);
+  for(const ctx of [other,switched]){
+    const moves=[],after={guild:ctx.g,id:U,member:ctx.admin,channelId:D,setChannel:async id=>moves.push(id)};
+    await ctx.runtime.voice({channelId:ctx===other?'unrelated':A},after);
+    await ctx.runtime.voice({channelId:A},after);
+    assert.deepEqual(moves,[A,A]);
+  }
 });

@@ -1,9 +1,23 @@
 import {ActionRowBuilder,StringSelectMenuBuilder,ButtonBuilder,ButtonStyle,ChannelType,PermissionFlagsBits as P} from 'discord.js';
 import {canEnter} from './queue.js';
 import {optionText} from './compact-controls.js';
-import {themed,menuHomeButton,choiceNavigation,personalReadingButton} from './ui.js';
+import {themed,menuHomeButton,choiceNavigation,personalReadingButton,cancelButton,text} from './ui.js';
+import {secondsLeft} from './entry-progress.js';
 const {payload}=themed('voice');
 export class EntryError extends Error{}
+
+export function reservationScreen(job,channel,now=performance.now()){
+  const remaining=job.deadline!==undefined?secondsLeft(job.deadline,now):0;
+  const state=job.moving?'VCへ移動しています。':
+    !job.started&&job.ahead?`順番待ち · 前に **${job.ahead}人**`:
+    job.deadline!==undefined?remaining?`入室まで **あと${remaining}秒**`:'移動前の確認中です。':
+    ({synthesis:'参加告知の音声を準備中です。',connection:'音声チャンネルへの接続中です。',playback:'参加を音声でお知らせしています。',notice:'参加予告を送信中です。'})[job.phase]??'入室先を確認しています。';
+  const buttons=cancelButton(job);
+  buttons.components[0].setLabel('予約を取消').setDisabled(job.moving);
+  buttons.addComponents(new ButtonBuilder().setCustomId('menu:vc').setLabel('更新').setStyle(ButtonStyle.Secondary),menuHomeButton());
+  const body=[channel?`**${text(channel.name)}**`:'',state,!job.moving&&!job.deadline?`予告後に${job.config.seconds}秒待って移動します。`:''].filter(Boolean).join('\n');
+  return {...payload('入室予約',body,{components:[buttons]}),attachments:[]};
+}
 
 // Only a freshly fetched, visible lobby may appear in the private guide.
 export async function lobbyEntryGuide({guild,member,lobbyId}){
@@ -13,7 +27,7 @@ export async function lobbyEntryGuide({guild,member,lobbyId}){
   const connect=visible&&lobby.permissionsFor(member)?.has(P.Connect);
   const steps=connect?`1. <#${lobby.id}> に参加する\n2. この画面に戻り「入室先を確認」を押す\n3. 行き先を選ぶ`:'管理者にロビーVCの閲覧・接続権限と設定を確認してもらってください。';
   return {...payload('VCに入る',`**ロビーへの参加が必要です**\n\n${steps}`,{state:connect?'normal':'warning',components:[
-    new ActionRowBuilder().addComponents(...(visible?[new ButtonBuilder().setLabel('ロビーを開く').setStyle(ButtonStyle.Link).setURL(`https://discord.com/channels/${guild.id}/${lobby.id}`)]:[]),new ButtonBuilder().setCustomId('menu:vc').setLabel('入室先を確認').setStyle(connect?ButtonStyle.Primary:ButtonStyle.Secondary),menuHomeButton()),
+    new ActionRowBuilder().addComponents(...(visible?[new ButtonBuilder().setLabel('ロビー').setStyle(ButtonStyle.Link).setURL(`https://discord.com/channels/${guild.id}/${lobby.id}`)]:[]),new ButtonBuilder().setCustomId('menu:vc').setLabel('入室先を確認').setStyle(connect?ButtonStyle.Primary:ButtonStyle.Secondary),menuHomeButton()),
   ]}),attachments:[]};
 }
 

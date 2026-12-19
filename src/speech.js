@@ -1,7 +1,8 @@
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync} from 'node:fs';
-import {mkdir,readFile,writeFile,rename,readdir,stat,unlink} from 'node:fs/promises';
+import {readdir,lstat,unlink} from 'node:fs/promises';
+import {readBoundedFile,replacePrivateFile} from './private-file.js';
+import {voicePython,voiceEnvironment} from './voice-environment.js';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {personalReading as validatePersonalReading} from './personal-readings.js';
@@ -60,32 +61,67 @@ export function gentlePcm(wav,volume=30,{fadeMs=20}={}) {
   }
   return out;
 }
-export async function synthesize(name,signal,words=[],personalReading=null) {
-  signal.throwIfAborted();
-  const text=announcementText(name,words,personalReading),hash=createHash('sha256').update('zundamon-dictionaries-v2:'+text).digest('hex');
-  const cache=resolve('data/voice-cache'),file=resolve(cache,`${hash}.wav`);
-  await mkdir(cache,{recursive:true});
-  try {const wav=await readFile(file);wavPcm(wav);signal.throwIfAborted();return wav;}
-  catch(error){if(error.name==='AbortError')throw error;}
-  const python=process.env.VOICEVOX_PYTHON || (existsSync('.voicevox-venv/bin/python')?resolve('.voicevox-venv/bin/python'):'python3');
-  const wav=await new Promise((done,fail)=>{
+const maxWav=4*1024*1024,maxCache=64*1024*1024;
+async function renderAnnouncement(text,signal){
+  return new Promise((done,fail)=>{
     const combined=AbortSignal.any([signal,AbortSignal.timeout(60000)]);
-    const child=spawn(python,[fileURLToPath(new URL('../scripts/synthesize.py',import.meta.url))],{signal:combined,killSignal:'SIGKILL',stdio:['pipe','pipe','pipe'],env:{...process.env,OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1'}});
-    const chunks=[];let size=0,stderr='';
+    const child=spawn(voicePython(),[fileURLToPath(new URL('../scripts/synthesize.py',import.meta.url))],
+      {signal:combined,killSignal:'SIGKILL',stdio:['pipe','pipe','ignore'],env:voiceEnvironment()});
+    const chunks=[];let size=0;
     child.on('error',fail);
     child.stdin.on('error',()=>{});
-    child.stdout.on('data',chunk=>{size+=chunk.length;if(size>4*1024*1024){child.kill('SIGKILL');fail(new Error('音声が長すぎます。'));}else chunks.push(chunk);});
-    child.stderr.on('data',chunk=>{if(stderr.length<2000)stderr+=chunk.toString();});
+    child.stdout.on('data',chunk=>{
+      size+=chunk.length;
+      if(size>maxWav){child.kill('SIGKILL');fail(new Error('音声が長すぎます。'));}
+      else chunks.push(chunk);
+    });
     child.on('close',code=>{
       if(combined.aborted){fail(new Error('音声生成がキャンセルまたはタイムアウトしました。'));return;}
-      if(code!==0){console.error('VOICEVOX生成失敗:',stderr.slice(-800));fail(new Error('ローカルVOICEVOXを準備してください。'));return;}
+      if(code!==0){fail(new Error('ローカルVOICEVOXを準備してください。'));return;}
       done(Buffer.concat(chunks));
     });
     child.stdin.end(JSON.stringify({text}));
   });
-  wavPcm(wav);signal.throwIfAborted();
-  await writeFile(`${file}.tmp`,wav);await rename(`${file}.tmp`,file);
+}
+
+async function trimAnnouncements(cache,keep){
   const files=(await readdir(cache)).filter(x=>/^[a-f0-9]{64}\.wav$/.test(x));
-  if(files.length>64){const entries=await Promise.all(files.map(async x=>({path:resolve(cache,x),time:(await stat(resolve(cache,x))).mtimeMs})));entries.sort((a,b)=>a.time-b.time);for(const item of entries.slice(0,entries.length-64))await unlink(item.path);}
+  if(files.length<=maxCache/maxWav)return;
+  const entries=[];
+  for(let start=0;start<files.length;start+=8){
+    await Promise.all(files.slice(start,start+8).map(async name=>{
+      const path=resolve(cache,name),info=await lstat(path).catch(()=>null);
+      if(info?.isFile())entries.push({path,time:info.mtimeMs,size:info.size});
+    }));
+  }
+  let bytes=entries.reduce((n,x)=>n+x.size,0),count=entries.length;
+  entries.sort((a,b)=>a.time-b.time);
+  for(const item of entries){
+    if(count<=64&&bytes<=maxCache)break;
+    if(item.path===keep)continue;
+    await unlink(item.path).catch(()=>{});
+    bytes-=item.size;count--;
+  }
+}
+
+// Only voice-entry announcements use this disk cache. Backup speech stays
+// session-local. Missing or read-only storage must never silence a valid WAV.
+export async function synthesize(name,signal,words=[],personalReading=null,{cache=resolve('data/voice-cache'),render=renderAnnouncement}={}) {
+  signal.throwIfAborted();
+  const text=announcementText(name,words,personalReading),hash=createHash('sha256').update('zundamon-dictionaries-v2:'+text).digest('hex');
+  const file=resolve(cache,`${hash}.wav`);
+  try{
+    const wav=await readBoundedFile(file,maxWav);
+    wavPcm(wav);signal.throwIfAborted();return wav;
+  }catch{signal.throwIfAborted();}
+  const wav=await render(text,signal);
+  signal.throwIfAborted();
+  if(wav?.length>maxWav)throw new Error('音声が長すぎます。');
+  wavPcm(wav);
+  try{
+    await replacePrivateFile(file,wav,()=>signal.throwIfAborted());
+    await trimAnnouncements(cache,file);
+  }catch{/* Cache maintenance is best effort. Never log file names or text. */}
+  signal.throwIfAborted();
   return wav;
 }

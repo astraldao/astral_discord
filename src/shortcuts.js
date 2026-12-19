@@ -1,6 +1,4 @@
-import {randomUUID} from 'node:crypto';
-import {open,mkdir,rename,unlink,writeFile} from 'node:fs/promises';
-import {dirname} from 'node:path';
+import {readBoundedFile,replacePrivateFile} from './private-file.js';
 import {adminDestinations} from './admin-navigation.js';
 import {menuDestinations} from './menu-catalog.js';
 
@@ -44,13 +42,9 @@ export class ShortcutStore {
   tail=Promise.resolve();
   constructor(path){this.path=path;}
   async load(){
-    let file;
-    try{file=await open(this.path,'r');}catch(error){if(error.code==='ENOENT')return this;throw error;}
     const malformed=()=>new Error('個人用のボタン配置を確認してください。');
     try{
-      const info=await file.stat();
-      if(!info.isFile()||info.size>maxBytes)throw malformed();
-      const raw=await file.readFile();if(raw.length>maxBytes)throw malformed();
+      const raw=await readBoundedFile(this.path,maxBytes);
       const data=JSON.parse(raw.toString('utf8'));
       if(data?.version!==1||!Array.isArray(data.items)||data.items.length>maxUsers)throw malformed();
       const users=new Map();
@@ -59,7 +53,7 @@ export class ShortcutStore {
         users.set(item.userId,{userId:item.userId,menu:item.menu,admin:item.admin});
       }
       this.#users=users;return this;
-    }catch{throw malformed();}finally{await file.close();}
+    }catch(error){if(error.code==='ENOENT')return this;throw malformed();}
   }
   get(id,scope){return typeof scope==='string'&&Object.hasOwn(shortcutActions,scope)?[...(this.#users.get(id)?.[scope]??[])]:[];}
   set(id,scope,items,before,verify){
@@ -74,14 +68,8 @@ export class ShortcutStore {
       if(next.size>maxUsers)throw new Error('ボタン配置の登録上限です。');
       const bytes=JSON.stringify({version:1,items:[...next.values()]})+'\n';
       if(Buffer.byteLength(bytes)>maxBytes)throw new Error('ボタン配置の登録上限です。');
-      const temp=`${this.path}.${randomUUID()}.tmp`;
-      await mkdir(dirname(this.path),{recursive:true,mode:0o700});
-      try{
-        await writeFile(temp,bytes,{mode:0o600,flag:'wx'});
-        if(await verify()===false)throw new Error('権限が変更されています。');
-        await rename(temp,this.path);
-        this.#users=next;
-      }finally{await unlink(temp).catch(()=>{});}
+      await replacePrivateFile(this.path,bytes,verify);
+      this.#users=next;
     });
     this.tail=run.catch(()=>{});return run;
   }

@@ -12,12 +12,12 @@ import {createBackupReader} from './backup-reader.js';
 import {createImageWorkshop} from './image-workshop-ui.js';
 import {createBannerController} from './banner-ui.js';
 import {createMainMenu} from './main-menu.js';
-import {lobbyEntryGuide,availableDestinations,destinationScreen,EntryError} from './vc-entry-ui.js';
+import {lobbyEntryGuide,availableDestinations,destinationScreen,reservationScreen,EntryError} from './vc-entry-ui.js';
 import {createVersionController} from './version-ui.js';
 import {createUpdateCapacity} from './update-capacity.js';
 import {GatewayIntentBits, PermissionFlagsBits as P, ActionRowBuilder,
   MessageFlags, RESTJSONErrorCodes as DiscordError} from 'discord.js';
-import {setTimeout as delay} from 'node:timers/promises';
+import {entryProgress,entryCountdown,secondsLeft} from './entry-progress.js';
 import {updateBusy} from './update-lifecycle.js';
 import {canEnter} from './queue.js';
 import {connectSpeech} from './audio.js';
@@ -32,6 +32,7 @@ import {createPanelRefresher} from './panel.js';
 import {InteractionLimits} from './limits.js';
 import {createDensukeController} from './densuke-ui.js';
 import {PersonalReadingsStore} from './personal-readings.js';
+import {safeNetworkCode} from './server-network-codes.js';
 import {createForumTagsController} from './forum-tags.js';
 import {createChipTools} from './chip-tools.js';
 import {GameWalletStore} from './game-wallets.js';
@@ -53,7 +54,10 @@ export async function createGuildRuntime({client,guild,root,env,runtimeEnv,resou
 const settings=new SettingsStore(`${root}/settings.json`,{version:1,lobbyId:null,targetIds:[],seconds:5,voice:true,enforce:true,panel:null});
 await settings.load();
 const shortcuts=await new ShortcutStore(`${root}/shortcuts.json`).load().catch(()=>{console.warn('ボタン配置を読み込めないため標準の配置を使います。');return null;});
-const personalReadings=await new PersonalReadingsStore(`${root}/personal-readings.json`).load();
+const personalReadings=await new PersonalReadingsStore(`${root}/personal-readings.json`).load().catch(()=>{
+  console.warn('本人用の読み方を読めないため、登録を停止し辞書の読み方で告知します。');
+  return null;
+});
 const trpgStore=await new TrpgStore(`${root}/trpg.json`).load();
 const scheduleStore=scheduleHub?scheduleHub.view(guild.id):await new ScheduleStore(`${root}/schedules.json`).load();
 let stopScheduleRefresh=()=>{};
@@ -65,8 +69,17 @@ const queue=sharedResources.entryQueue, pending=new Map(),grants=new Map();
 const limits=new InteractionLimits(),timing=createInteractionTiming();
 let chatDice,speedMeasurements,restarts,runtimeSettings,mainMenu,backupReader,banner,imageWorkshop,admin,densuke,trpg,profile,blackjack,casino,rps,four,schedule,sharedSchedules,interactionHandlers,chipAccount,chipTools,forumTags,refreshPanel,ready=false,stopping=false,revision=0;
 const quiet=async operation=>{try{await operation();}catch{}};
-const updateJob=(job,message)=>job.updates=(job.updates??Promise.resolve()).then(()=>quiet(()=>job.interaction.editReply(message)));
-const status=(job,title,description,components=[],state='normal')=>updateJob(job,payload(title,description,{components,state}));
+// The serial queue owns VC operations, not the time Discord takes to
+// deliver the last edit. Still include these requests in update/drain checks.
+const finalEdits=new Set();
+function trackEdits(...edits){
+  const done=Promise.allSettled(edits);
+  finalEdits.add(done);
+  void done.then(()=>finalEdits.delete(done));
+}
+const updateJob=(job,render)=>job.progress.show(()=>!job.moving&&!job.abort.signal.aborted?render():null);
+const finishJob=(job,message)=>job.progress.finish(()=>message);
+const status=(job,title,description,components=[],state='normal')=>finishJob(job,payload(title,description,{components,state}));
 const cancelJob=(job,reason)=>{
   job.abort.abort(new EntryError(reason));
   if(!job.started && pending.get(job.userId)===job)pending.delete(job.userId);
@@ -80,71 +93,93 @@ async function validate(job,{freshMember=true,freshChannel=false}={}) {
   if(job.revision !== revision) throw new EntryError('設定が変更されたため中止しました。');
   const c=configured();
   if(c.voice&&(backupReader?.active||readingActive()))throw new EntryError('メイン・サブの読み上げ中です。開始したサーバーで停止してから入室してください。');
-  const member = (!freshMember&&guild.members.cache?.get(job.userId)) ||
-    await guild.members.fetch({user: job.userId, force: true});
-  const channel = await guild.channels.fetch(job.channelId,{force:freshChannel});
+  const [member,channel,bot]=await Promise.all([
+    !freshMember&&guild.members.cache?.get(job.userId)||guild.members.fetch({user:job.userId,force:true}),
+    !freshChannel&&guild.channels.cache?.get(job.channelId)||guild.channels.fetch(job.channelId,{force:freshChannel}),
+    freshChannel?guild.members.fetchMe({force:true}):guild.members.me,
+  ]);
   job.abort.signal.throwIfAborted();
   if(job.revision !== revision) throw new EntryError('設定が変更されたため中止しました。');
   if(c.voice&&(backupReader?.active||readingActive()))throw new EntryError('メイン・サブの読み上げ中です。開始したサーバーで停止してから入室してください。');
+  if(!member||member.id!==job.userId||channel?.id!==job.channelId||!bot)throw new EntryError('入室先と権限を確認できませんでした。');
   if (member.voice.channelId !== c.lobbyId) throw new EntryError('ロビー退出により中止しました。');
-  if (!canEnter(channel, member, guild.members.me, c.lobbyId, c.targetIds)) throw new EntryError('行き先の登録・閲覧権限・Bot権限・空き状況を確認してください。');
-  if (c.voice && !channel.permissionsFor(guild.members.me).has(P.Speak)) throw new EntryError('Botの発言権限がありません。');
+  if (!canEnter(channel, member, bot, c.lobbyId, c.targetIds)) throw new EntryError('行き先の登録・閲覧権限・Bot権限・空き状況を確認してください。');
+  if (c.voice && !channel.permissionsFor(bot).has(P.Speak)) throw new EntryError('Botの発言権限がありません。');
+  job.channelName=channel.name;
   return {member, channel};
 }
 async function run(job) {
   job.started=true;job.ahead=0;const finishActivity=resourcePresence.activity();
-  let audio, notice,phase='validation';
+  let audio,notice;
+  job.phase='validation';
+  const step=(phase,title,description)=>{
+    job.phase=phase;
+    void updateJob(job,()=>payload(title,description,{components:[cancelButton(job)]}));
+  };
   try {
     const c=job.config;
-    let {member, channel} = await validate(job);
-    await status(job,'✧  入室準備',`**${text(channel.name)}** に参加を予告します。`,[cancelButton(job)]);
-    if (c.voice) {
-      await status(job,'✧  音声を準備',`ずんだもんが **${text(member.displayName)}** さんの参加をお知らせします。`,[cancelButton(job)]);
-      phase='synthesis';
-      const wav=await synthesize(member.displayName,job.abort.signal,c.words??[],personalReadings.get(member.id));
-      await validate(job);
-      phase='connection';
+    let {member,channel}=await validate(job,{freshChannel:true});
+    if(c.voice){
+      step('synthesis','音声を準備',`ずんだもんが **${text(member.displayName)}** さんの参加をお知らせします。`);
+      const wav=await synthesize(member.displayName,job.abort.signal,c.words??[],personalReadings?.get(member.id)??null);
+      ({member,channel}=await validate(job,{freshChannel:true}));
+      job.phase='connection';
       audio=await connectSpeech(channel,gentlePcm(wav,c.volume??30),job.abort.signal);
-      await status(job,'✧  参加をお知らせ中',`**${text(channel.name)}** に音声で参加を予告しています。\n読み上げが終わるとカウントダウンが始まります。`,[cancelButton(job)]);
-      phase='playback';
+      await validate(job,{freshMember:false});
+      step('playback','参加をお知らせ中',`**${text(channel.name)}** に音声で参加を予告しています。\n読み上げが終わるとカウントダウンが始まります。`);
       await audio.start();
+      ({member,channel}=await validate(job,{freshChannel:true}));
     }
-    ({member, channel} = await validate(job));
-    phase='notice';
+    job.phase='notice';
     const announcement=payload('✦  参加予告',`**${text(member.displayName)}** さんが **${c.seconds}秒後** に参加します。`);
     announcement.embeds[0].setThumbnail(member.displayAvatarURL());
     if(c.voice)announcement.embeds[0].setDescription(announcement.embeds[0].data.description+'\n\nVOICEVOX:ずんだもん');
     notice = await channel.send(announcement);
-    const deadline = performance.now() + c.seconds*1000;
-    for (let remaining = c.seconds; remaining > 0; remaining--) {
-      // The gateway cache covers countdown ticks. Re-fetch before moving.
-      await validate(job,{freshMember:false});
-      if (audio && !audio.healthy()) throw new EntryError('音声接続が切れたため中止しました。');
-      await updateJob(job,{...countdownCard(channel.name,remaining,c.seconds),components:[cancelButton(job)]});
-      await delay(Math.max(0, deadline - (remaining - 1) * 1000 - performance.now()), undefined, {signal: job.abort.signal});
-    }
+    job.deadline=performance.now()+c.seconds*1000;job.phase='countdown';
+    await entryCountdown({
+      deadline:job.deadline,signal:job.abort.signal,
+      validate:async()=>{
+        await validate(job,{freshMember:false});
+        if(audio&&!audio.healthy())throw new EntryError('音声接続が切れたため中止しました。');
+      },
+      show:remaining=>{void updateJob(job,()=>remaining===secondsLeft(job.deadline)?
+        {...countdownCard(job.channelName,remaining,c.seconds),components:[cancelButton(job)]}:null);},
+    });
     ({member, channel} = await validate(job,{freshChannel:true}));
     if (audio && !audio.healthy()) throw new EntryError('音声接続が切れたため中止しました。');
     job.abort.signal.throwIfAborted();
-    phase='move';
+    if(member.voice.channelId!==c.lobbyId)throw new EntryError('ロビー退出により中止しました。');
+    job.phase='move';
     job.moving = true;
-    const grant = {channelId: channel.id}; grants.set(member.id, grant);
-    try {await member.voice.setChannel(channel, '入室予告が完了');}
-    catch (error) {if (grants.get(member.id) === grant) grants.delete(member.id); throw error;}
-    setTimeout(() => {if (grants.get(member.id) === grant) grants.delete(member.id);}, 10000).unref();
+    const grant = {channelId:channel.id,lobbyId:c.lobbyId,revision}; grants.set(member.id, grant);
+    const forget=()=>{if(grants.get(member.id)===grant)grants.delete(member.id);};
+    try{await member.voice.setChannel(channel,'入室予告が完了');}
+    catch(error){
+      // A transport error can precede a late successful voice update. Do not
+      // send a second move or force that late update back to the lobby.
+      const rejected=Number.isInteger(error?.status)&&error.status>=400&&error.status<500||[40032,50001,50013,10003,10007].includes(error?.code);
+      if(rejected)forget();else job.uncertain=true;
+      throw error;
+    }finally{if(grants.get(member.id)===grant)setTimeout(forget,10000).unref();}
     const completed=payload('✦  入室しました',`**${text(member.displayName)}** さん、ようこそ。`,{state:'success'});
     if(c.voice)completed.embeds[0].setDescription(completed.embeds[0].data.description+'\n\nVOICEVOX:ずんだもん');
-    await quiet(() => notice.edit(completed));
-    await status(job,'✦  入室しました',`**${text(channel.name)}** に移動しました。`,[],'success');
+    trackEdits(quiet(()=>notice.edit(completed)),
+      status(job,'✦  入室しました',`**${text(channel.name)}** に移動しました。`,[],'success'));
   } catch (error) {
-    if (notice) {
-      const cancelled=payload('✧  入室取り消し','この参加予告は取り消されました。',{state:'error'});
+    const phase=job.phase;
+    const edits=[];
+    if(notice){
+      const cancelled=job.uncertain?payload('移動の結果を確認してください','VCへの移動結果を確認できません。自動で移動し直すことはありません。',{state:'warning'}):
+        payload('入室取り消し','この参加予告は取り消されました。',{state:'error'});
       if(job.config.voice)cancelled.embeds[0].setDescription(cancelled.embeds[0].data.description+'\n\nVOICEVOX:ずんだもん');
-      await quiet(()=>notice.edit(cancelled));
+      edits.push(quiet(()=>notice.edit(cancelled)));
     }
     const failures={synthesis:'音声を生成できませんでした。管理者にVOICEVOXのセットアップ確認をお願いしてください。',connection:'VCに接続できませんでした。Botの接続権限や音声接続を確認してください。',playback:'音声を再生できませんでした。Botの発言権限・サーバーミュートを確認してください。',notice:'参加予告を送信できませんでした。Botの送信・埋め込み権限を確認してください。',move:'VCへ移動できませんでした。空き状況とBotのメンバー移動権限を確認してください。'};
-    await status(job,'✧  入室を中止',job.abort.signal.aborted ? job.abort.signal.reason?.message??'入室をキャンセルしました。' : error instanceof EntryError ? error.message : failures[phase]??'行き先や権限を確認して、もう一度選んでください。',[openButton()],'error');
-    if(!job.abort.signal.aborted)console.error('入室処理:',phase,error.code ?? error.name);
+    const reason=job.abort.signal.reason;
+    if(job.uncertain)edits.push(status(job,'移動結果を確認してください','移動結果を確認できません。現在いるVCを確認してから操作してください。自動で移動し直すことはありません。',[new ActionRowBuilder().addComponents(menuHomeButton())],'warning'));
+    else if(!job.manualCancel)edits.push(status(job,'✧  入室を中止',job.abort.signal.aborted?reason instanceof EntryError?reason.message:'入室をキャンセルしました。':error instanceof EntryError?error.message:failures[phase]??'行き先や権限を確認して、もう一度選んでください。',[openButton()],'error'));
+    if(edits.length)trackEdits(...edits);
+    if(!job.abort.signal.aborted&&!(error instanceof EntryError))console.error('入室処理:',phase,safeNetworkCode(error));
   } finally {
     try{audio?.close();}finally{finishActivity();if(pending.get(job.userId)===job)pending.delete(job.userId);}
   }
@@ -152,7 +187,14 @@ async function run(job) {
 async function choose(interaction) {
   const existing=pending.get(interaction.user.id);
   if(existing && !existing.abort.signal.aborted){
-    await interaction.editReply(payload('✧  入室予約があります','予約の進行状況は、最初の予約メッセージで確認できます。変更したい場合は先にキャンセルしてください。',{components:[cancelButton(existing),new ActionRowBuilder().addComponents(menuHomeButton())]}));return;
+    let visible;
+    try{
+      const [member,channel]=await Promise.all([guild.members.fetch({user:existing.userId,force:true}),guild.channels.fetch(existing.channelId,{force:true})]);
+      if(channel?.permissionsFor(member)?.has(P.ViewChannel))visible=channel;
+    }catch{/* The owner can still cancel without disclosing a hidden destination. */}
+    if(pending.get(existing.userId)===existing&&!existing.abort.signal.aborted){
+      await interaction.editReply(reservationScreen(existing,visible));return;
+    }
   }
   const c=configured();
   if(c.voice&&(backupReader?.active||readingActive()))throw new EntryError('メイン・サブの読み上げ中です。開始したサーバーで停止してから入室してください。');
@@ -167,7 +209,7 @@ function settingsChanged() {
   revision++;
   for(const job of pending.values())if(!job.moving){
     cancelJob(job,'設定が変更されたため予約を取り消しました。行き先を選び直してください。');
-    if(!job.started)void status(job,'✧  予約を取り消しました',job.abort.signal.reason.message,[openButton()]);
+    if(!job.started)trackEdits(status(job,'✧  予約を取り消しました',job.abort.signal.reason.message,[openButton()]));
   }
 }
     await guild.channels.fetch(); await guild.members.fetchMe();
@@ -231,12 +273,12 @@ async function interaction(interaction) {
       vcAckStarted=performance.now();
       if(cancellation){
         cancelTarget=pending.get(interaction.user.id);
-        if(!cancelTarget || interaction.customId!==`vc:cancel:${cancelTarget.interaction.id}` || cancelTarget.moving){
+        if(!cancelTarget || interaction.customId!==`vc:cancel:${cancelTarget.interaction.id}` || cancelTarget.moving||cancelTarget.abort.signal.aborted){
           await interaction.reply({...payload('✦  キャンセルできません','この予約は終了済み、またはVCへの移動を開始しています。'),flags:MessageFlags.Ephemeral});
           return;
         }
         await interaction.deferUpdate();
-      }else if(interaction.isStringSelectMenu() || (interaction.isButton() && interaction.customId.startsWith('vc:page:'))){
+      }else if(interaction.isStringSelectMenu() || interaction.isButton()&&(interaction.customId.startsWith('vc:page:')||interaction.message?.flags?.has(MessageFlags.Ephemeral))){
         await interaction.deferUpdate();
       }else{
         await interaction.deferReply({flags:MessageFlags.Ephemeral});
@@ -251,28 +293,37 @@ async function interaction(interaction) {
       await interactionHandlers.get(route.target)(interaction);return;
     }
     if (cancelTarget) {
-      if(pending.get(interaction.user.id)!==cancelTarget || cancelTarget.moving){
+      if(pending.get(interaction.user.id)!==cancelTarget || cancelTarget.moving||cancelTarget.abort.signal.aborted){
         await interaction.followUp({...payload('✦  キャンセルできません','この予約は終了済み、またはVCへの移動を開始しています。'),flags:MessageFlags.Ephemeral});
         return;
       }
+      cancelTarget.manualCancel=true;
       cancelJob(cancelTarget,'入室をキャンセルしました。');
-      await cancelTarget.updates;
-      await interaction.editReply(payload('✦  入室をキャンセルしました','入室先を選び直せます。',{components:[openButton()]})); return;
+      const result=payload('✦  入室をキャンセルしました','入室先を選び直せます。',{components:[openButton()]});
+      if(interaction.message?.id&&cancelTarget.interaction.message?.id&&interaction.message.id!==cancelTarget.interaction.message.id){
+        await Promise.all([finishJob(cancelTarget,result),interaction.editReply(result)]);
+      }else{
+        await cancelTarget.progress.finish(()=>null);
+        await interaction.editReply(result);
+      }
+      return;
     }
     if (stopping) throw new EntryError('Botを終了しています。');
     if (!interaction.isStringSelectMenu()) {await choose(interaction); return;}
     if (pending.has(interaction.user.id)) throw new EntryError('すでに入室待ちです。先にキャンセルしてください。');
     if (queue.size >= 20) throw new EntryError('入室待ちが多いため、少し後でお試しください。');
-    const job = {userId:interaction.user.id, channelId:interaction.values[0], interaction, abort:new AbortController(), moving:false,revision,config:configured()};
+    if(!/^vc:select:[0-4]$/u.test(interaction.customId)||interaction.values?.length!==1)throw new EntryError('入室先を選び直してください。');
+    const job = {userId:interaction.user.id,channelId:interaction.values[0],progress:entryProgress(message=>interaction.editReply(message)), interaction, abort:new AbortController(), moving:false,revision,config:configured()};
     await validate(job);
+    if (stopping) throw new EntryError('Botを終了しています。');
     if (pending.has(job.userId)) throw new EntryError('すでに入室待ちです。');
-    if(queue.size>=20)throw new EntryError('入室待ちが多いため、少し後でお試しください。');
-    job.channelName=guild.channels.cache.get(job.channelId)?.name??'選択したVC';
+    if(queue.size>=20||finalEdits.size>=20)throw new EntryError('入室待ちが多いため、少し後でお試しください。');
+    job.channelName??='選択したVC';
     pending.set(job.userId,job);
     void queue.add(()=>run(job),{signal:job.abort.signal,onPosition:ahead=>{
       if(job.started || job.abort.signal.aborted)return;
-      job.ahead=ahead;void updateJob(job,{...waitingCard(job.channelName,ahead,job.config.seconds),components:[cancelButton(job)]});
-    }}).catch(error=>{if(!job.abort.signal.aborted)console.error('キュー:',error.name);})
+      job.ahead=ahead;void updateJob(job,()=>({...waitingCard(job.channelName,ahead,job.config.seconds),components:[cancelButton(job)]}));
+    }}).catch(error=>{if(!job.abort.signal.aborted)console.error('キュー:',safeNetworkCode(error));})
       .finally(()=>{if(pending.get(job.userId)===job)pending.delete(job.userId);});
   } catch (error) {
     if([DiscordError.UnknownInteraction,DiscordError.InteractionHasAlreadyBeenAcknowledged].includes(error?.code)){
@@ -286,7 +337,7 @@ async function interaction(interaction) {
     if (interaction.deferred || interaction.replied) await quiet(() => interaction.editReply(payload('✧  確認してください',content,{state:'error',components,feature:themeForNamespace(route.namespace)})));
     else await quiet(() => interaction.reply({...payload('✧  確認してください',content,{state:'error',components,feature:themeForNamespace(route.namespace)}),flags:MessageFlags.Ephemeral}));
     const source=route.namespace;
-    console.error('操作:',error.code ?? error.name,'機能:',source);
+    console.error('操作:',safeNetworkCode(error),'機能:',source);
   }finally{finishTiming();finishActivity();}
 }
 function message(message){if(ready&&!stopping&&message.guildId===guild.id){backupReader?.onMessage(message);void chatDice?.onMessage(message);}}
@@ -297,11 +348,15 @@ function voice(before,after) {
   if (!ready || stopping || after.guild.id !== guild.id || after.member?.user.bot || before.channelId === after.channelId) return;
   const c=settings.get();
   const grant = grants.get(after.id);
-  if (grant?.channelId === after.channelId) {grants.delete(after.id); return;}
+  if(grant){
+    // A grant covers exactly the first transition out of this lobby.
+    grants.delete(after.id);
+    if(grant.revision===revision&&grant.lobbyId===before.channelId&&grant.channelId===after.channelId)return;
+  }
   const job = pending.get(after.id);
   if (job && !job.moving && after.channelId !== c.lobbyId) {
     cancelJob(job,'ロビーから退出したため予約を取り消しました。');
-    if(!job.started)void status(job,'✧  予約を取り消しました',job.abort.signal.reason.message,[openButton()]);
+    if(!job.started)trackEdits(status(job,'✧  予約を取り消しました',job.abort.signal.reason.message,[openButton()]));
   }
   if (c.enforce && c.lobbyId && c.targetIds.includes(after.channelId) && after.channelId !== c.lobbyId) {
     return resourcePresence.track(()=>after.setChannel(c.lobbyId,'予告付き入室にはロビーをご利用ください')).catch(error=>{
@@ -319,8 +374,8 @@ return {
  activate(){if(!stopping)ready=true;},
  readingActive:()=>!!backupReader?.active,
  voiceBusy:()=>!!backupReader?.active||pending.size>0||queue.size>0,
- busy:()=>updateBusy({pending:pending.size,accounts:gameWallets.accounts.values(),sessions:[blackjack?.sessions,rps?.sessions,four?.sessions,chipTools?.work]})||!!backupReader?.active||scheduleHub?.busy===true,
+ busy:()=>updateBusy({pending:pending.size+finalEdits.size,accounts:gameWallets.accounts.values(),sessions:[blackjack?.sessions,rps?.sessions,four?.sessions,chipTools?.work]})||!!backupReader?.active||scheduleHub?.busy===true,
  freeze(){stopping=true;ready=false;stopScheduleRefresh();banner?.close();imageWorkshop?.close();void backupReader?.close();for(const job of pending.values())job.abort.abort();},
- async drain(){await backupReader?.close();await Promise.all([shortcuts?.tail,settings.tail,personalReadings.tail,trpgStore.tail,scheduleStore.tail,gameWallets.tail]);},
+ async drain(){await backupReader?.close();await Promise.all([...finalEdits,shortcuts?.tail,settings.tail,personalReadings?.tail,trpgStore.tail,scheduleStore.tail,gameWallets.tail]);},
 };
 }

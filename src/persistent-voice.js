@@ -1,14 +1,12 @@
 import {spawn} from 'node:child_process';
-import {existsSync} from 'node:fs';
-import {resolve} from 'node:path';
+import {voicePython,voiceEnvironment} from './voice-environment.js';
 import {fileURLToPath} from 'node:url';
 import {wavPcm} from './speech.js';
 import {voiceThreads} from './voice-threads.js';
 import {VoiceFrames} from './voice-frames.js';
 import {backupFault,backupWarmupSteps} from './backup-fault.js';
 export function createPersistentVoice({launch=spawn,startupTimeout=90000,synthesisTimeout=15000,firstAudioTimeout=30000,maxSynthesisTime=60000,schedule=setTimeout,cancel=clearTimeout,now=()=>performance.now(),threadPlan=voiceThreads()}={}){
-  const python=process.env.VOICEVOX_PYTHON||(existsSync('.voicevox-venv/bin/python')?resolve('.voicevox-venv/bin/python'):'python3');
-  const child=launch(python,[fileURLToPath(new URL('../scripts/backup-synthesize.py',import.meta.url))],{shell:false,stdio:['pipe','pipe','pipe'],env:{...process.env,OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',VOICEVOX_BACKUP_THREADS:String(threadPlan.threads)}});
+  const child=launch(voicePython(),[fileURLToPath(new URL('../scripts/backup-synthesize.py',import.meta.url))],{shell:false,stdio:['pipe','pipe','pipe'],env:voiceEnvironment(threadPlan.threads)});
   const frames=new VoiceFrames();
   let pending=null,serial=0,closed=false,failure,readySeen=false,tail=Promise.resolve(),readyResolve,readyReject,warmupParts=0,warmupBytes=0,runtime={};
   const ready=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject;});

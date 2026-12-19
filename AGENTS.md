@@ -5,7 +5,7 @@
 
 ## プロジェクト概要
 
-- メイン（`GUILD_ID`）＋登録済みサブ1件に対応するBot「astral-voice-lobby」。現行 v8.1.0。
+- メイン（`GUILD_ID`）＋登録済みサブ1件に対応するBot「astral-voice-lobby」。現行 v8.2.0。
 - 主な機能：VC入室読み上げ（VOICEVOX Core）、バックアップ読み上げ、予定表・カレンダー画像・ICS、伝助（日程調整）、TRPG卓・キャラシパネル、ゲーム・チップ台帳、チャットダイス、画像工房、管理画面（更新・再起動・診断・脆弱性診断）。
 - コマンドは `/menu`（利用者）と `/admin`（管理者）の2つだけ。新しいスラッシュコマンドは増やさず、既存メニューに統合する方針。
 - 外部DBなし。保存は `data/*.json`。本番ホストは Quaxly。mainへのpushだけでは本番は更新されず、管理者が `/admin → バージョン管理` から手動適用する。
@@ -51,7 +51,7 @@ npm audit         # 公開済みの依存パッケージ勧告を確認
 | コマンド・メニュー・操作の振り分け | `src/commands.js`、`src/command-search.js`、`src/shortcut*.js`、`src/main-menu.js`、`src/menu-catalog.js`、`src/interaction-routing.js`、`src/feature-guides.js` |
 | 複数サーバー・コピー・同期 | `src/guild-runtime.js`、`src/server-network*.js`、`src/server-copy*.js`、`src/thread-mirror.js`、`src/shared-bot-resources.js` |
 | 管理画面・設定・診断 | `src/admin.js`、`src/admin-navigation.js`、`src/settings.js`、`src/diagnostics.js`、`src/interaction-timing.js`、`src/security-scan.js` |
-| 音声・入室 | `src/speech.js`、`src/audio.js`、`src/queue.js`、`src/opus-*.js`、`scripts/synthesize.py` |
+| 音声・入室 | `src/speech.js`、`src/audio.js`、`src/queue.js`、`src/entry-progress.js`、`src/personal-readings.js`、`src/opus-*.js`、`scripts/synthesize.py` |
 | バックアップ読み上げ | `src/backup-*.js`、`src/persistent-voice.js`、`scripts/backup-synthesize.py` |
 | 予定表・カレンダー | `src/schedule-*.js`、`src/calendar-image.js`、`src/shared-schedule-ui.js` |
 | 伝助 | `src/densuke*.js`（HTML解析は Worker に隔離） |
