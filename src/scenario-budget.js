@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {readBoundedFile} from './private-file.js';
+import {safeIssue} from './scenario-failures.js';
 import {invalidScenario} from './scenario-record.js';
 import {authorizeScope,transaction} from './scenario-store.js';
 
@@ -84,6 +85,13 @@ export class ScenarioBudget{
     db.prepare('CREATE TABLE IF NOT EXISTS recent (owner TEXT NOT NULL,at INTEGER NOT NULL) STRICT').run();
     db.prepare('CREATE TABLE IF NOT EXISTS daily (owner TEXT NOT NULL,day INTEGER NOT NULL,n INTEGER NOT NULL,PRIMARY KEY(owner,day)) STRICT').run();
     db.prepare('CREATE TABLE IF NOT EXISTS circuit (id INTEGER PRIMARY KEY,until INTEGER NOT NULL) STRICT').run();
+    db.prepare('CREATE TABLE IF NOT EXISTS last_failure (id INTEGER PRIMARY KEY,at INTEGER NOT NULL,kind TEXT NOT NULL,code TEXT NOT NULL,elapsed INTEGER) STRICT').run();
+    // Older releases recorded only request start and whether usage was received.
+    // Keep that distinction, without inventing a diagnosis or completion time.
+    db.prepare(`INSERT OR IGNORE INTO last_failure
+      SELECT 1,at,kind,CASE state WHEN 'failed' THEN 'legacyBilled' ELSE 'legacyUnknown' END,NULL
+      FROM usage WHERE state IN ('unknown','failed') AND kind IN ('web','rank','dialogue','luna')
+      ORDER BY id DESC LIMIT 1`).run();
     // A stopped worker may have sent a request before losing its response.
     db.prepare("UPDATE usage SET state='unknown' WHERE state='pending'").run();
   }
@@ -97,8 +105,9 @@ export class ScenarioBudget{
       coalesce(sum(state='unknown'),0) AS unknown FROM usage WHERE at>=? AND at<?`).get(period.from,period.until);
     const daily=owner=>db.prepare('SELECT n FROM daily WHERE owner=? AND day=?').get(owner,period.today)?.n??0;
     const until=db.prepare('SELECT until FROM circuit WHERE id=1').get()?.until??0;
+    const lastFailure=db.prepare('SELECT at,kind,code,elapsed FROM last_failure WHERE id=1 AND at>=?').get(now-65*day);
     const minute=db.prepare('SELECT count(*) AS n,min(at) AS first FROM recent WHERE at>? AND owner=?').get(now-60000,digest(user));
-    return {...period,...usage,cap:this.cap,remaining:Math.max(0,this.cap-usage.cost-usage.held),blockedUntil:until>now?until:0,
+    return {...period,...usage,lastFailure,cap:this.cap,remaining:Math.max(0,this.cap-usage.cost-usage.held),blockedUntil:until>now?until:0,
       userWeb:daily('u'+digest(user)),guildWeb:daily('g'+guild),minute:minute.n,next:minute.first+60000};
   }
   admit(guild,user,now){
@@ -109,6 +118,7 @@ export class ScenarioBudget{
       db.prepare('DELETE FROM recent WHERE at<=?').run(now-60000);
       db.prepare('DELETE FROM daily WHERE day<?').run(today);
       db.prepare('DELETE FROM usage WHERE at<?').run(now-65*day);
+      db.prepare('DELETE FROM last_failure WHERE at<?').run(now-65*day);
       const owner=digest(user);
       const {n,first}=db.prepare('SELECT count(*) AS n,min(at) AS first FROM recent WHERE owner=?').get(owner);
       if(n>=this.config.perMinute)return limited('minute',first+60000);
@@ -133,10 +143,10 @@ export class ScenarioBudget{
         if(until>now)return limited('cooldown',until);
       }
       const {lastInsertRowid:id}=db.prepare('INSERT INTO usage(at,kind,held) VALUES(?,?,?)').run(now,kind,held);
-      return {id,held};
+      return {id,held,kind,at:now};
     });
   }
-  finish(ticket,bill,failed,now){
+  finish(ticket,bill,failed,now,issue){
     const db=this.db;
     return transaction(db,()=>{
       const changed=bill?
@@ -144,7 +154,10 @@ export class ScenarioBudget{
           WHERE id=? AND state='pending'`).run(bill.input,bill.cache,bill.write30,bill.write12,bill.output,bill.reason,bill.searches,bill.tools,bill.cost,failed?'failed':'done',ticket.id):
         db.prepare("UPDATE usage SET state='unknown' WHERE id=? AND state='pending'").run(ticket.id);
       if(changed.changes!==1)throw invalidScenario();
-      if(failed)db.prepare('INSERT INTO circuit VALUES(1,?) ON CONFLICT(id) DO UPDATE SET until=max(until,excluded.until)').run(now+this.config.outageSeconds*1000);
+      if(failed){
+        db.prepare('INSERT INTO circuit VALUES(1,?) ON CONFLICT(id) DO UPDATE SET until=max(until,excluded.until)').run(now+this.config.outageSeconds*1000);
+        db.prepare('INSERT OR REPLACE INTO last_failure VALUES(1,?,?,?,?)').run(now,ticket.kind,safeIssue(issue),Math.max(0,now-ticket.at));
+      }
     });
   }
 }

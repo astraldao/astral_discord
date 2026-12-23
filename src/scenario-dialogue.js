@@ -64,8 +64,10 @@ function contextual(s,state){
 }
 export function planTurn(value,state,online){
   if(!safePhrase(value))return decline;
-  let s=value.normalize('NFKC').toLowerCase().replace(/\s+/gu,'').replace(/[。!?★〜]+$/gu,'');
+  let s=value.normalize('NFKC').toLowerCase().replace(/(?<=\d)\s+(?=\d)/gu,'、').replace(/\s+/gu,'').replace(/[。!?★〜]+$/gu,'');
   const current=state.current,ref=reference(s);
+  if(/^(?:dbのみ|dbだけ|データベースのみ)(?:で|で探して|にして)?$/u.test(s))return {action:'retry',dbOnly:true};
+  if(/^(?:同じ条件で)?(?:もう一度|もう一回|もういちど|再検索|再試行|リトライ|やり直して|調べ直して)(?:検索|探して|調べて|して|お願い)?$|^同じ条件で$/u.test(s))return {action:'retry'};
   if(/^(?:終了|おしまい|終わり|相談終了|ストップ|終わる|終了して|もう大丈夫)$/u.test(s))return {action:'end'};
   if(/^(?:最初から|リセット|やり直し|条件をリセット|仕切り直し|別の相談)$/u.test(s))return {action:'reset'};
   if(/^(?:戻る|前に戻る|もどる|前の(?:候補|検索|条件)に戻(?:る|して)|さっきの一覧|ひとつ前に戻して)$/u.test(s))return {action:'back'};
@@ -79,7 +81,7 @@ export function planTurn(value,state,online){
   if(isComparison.test(s)&&!/^どっちでも/u.test(s))return {action:'compare',...ref};
   if(/似た|似てる|似てい|類似|こんな感じ|同じような/u.test(s))return {action:'similar',...ref};
   if(/^(?:次|つぎ|次の作品|次を見せて|次のページ|次は|前へ|前の作品|前のページ)$/u.test(s))return {action:'step',delta:s.startsWith('前')?-1:1};
-  if(/^(?:どれ|おすすめ|お勧め|推し|一番おすすめ|いちばん|この中でおすすめ)(?:がいい|は|を教えて|を選んで|して|を教えてほしい)?$/u.test(s))return current?.rows.length?{action:'recommend'}:ask('players');
+  if(/^(?:どれ|おすすめ|お勧め|推し|一番おすすめ|いちばん|この中でおすすめ)(?:がいい|は|を教えて|を選んで|して|を教えてほしい)?$/u.test(s))return current?.rows.length?{action:'recommend'}:current?{action:'list'}:ask('players');
   if(/^(?:一覧|候補|検索結果|条件|今の条件|候補一覧|今までの候補)(?:を見せて|を教えて|は|に戻る)?$/u.test(s))return {action:'list'};
   const facet=facetOf(s);
   if(current?.rows.length&&facet&&(/(?:は|なの|かな|ある|ありそう|るの|できる|いける|教えて|知りたい|大丈夫|高い|低い|かかる)$/u.test(s)||/どんな|何人|何分|何時間|何pl|いくら|あらすじ/u.test(s)||
@@ -138,7 +140,10 @@ export function dialogueQuery(plan,state){
   const excluded=new Set(base?.exclude??[]);
   const focus=base?.rows[base.index];
   let query={...plan.parsed,filters};
-  if(plan.action==='similar'){
+  if(plan.action==='retry'){
+    if(!current)return null;
+    query={filters,similar:current.example,latest:current.latest,buzz:current.buzz};
+  }else if(plan.action==='similar'){
     if(plan.numbers?.length>1)return null;
     const example=plan.numbers?.length?base?.rows[plan.numbers[0]-1]:focus;
     if(!example)return null;
@@ -155,21 +160,14 @@ export function dialogueQuery(plan,state){
   }
   return {...query,taste,exclude:[...excluded].slice(-30)};
 }
-export function nextQuestion(query,rows,skip){
+export function nextQuestion(query,rows,skip,preferred){
   const f=query.filters;
-  if(!rows.length){
-    if(f.budget!==undefined)return 'budget';
-    if(f.maxMinutes||f.minMinutes)return 'time';
-    if(f.secretHo!==undefined)return 'secret';
-    if(f.players)return 'players';
-    return 'system';
-  }
-  if(!f.players&&skip!=='players')return 'players';
-  if(!f.system&&skip!=='system')return 'system';
-  if(!f.maxMinutes&&!f.minMinutes&&skip!=='time')return 'time';
-  if(f.budget===undefined&&skip!=='budget')return 'budget';
-  if(f.secretHo===undefined&&skip!=='secret')return 'secret';
-  return 'mood';
+  const missing={players:!f.players,system:!f.system,time:!f.maxMinutes&&!f.minMinutes,
+    budget:f.budget===undefined,secret:f.secretHo===undefined&&f.ho!==false};
+  if(preferred&&(preferred==='mood'||missing[preferred]))return preferred;
+  // With no match, invite relaxing a constraint instead of collecting more.
+  if(!rows.length&&(!missing.budget||!missing.time||!missing.secret||f.players&&f.system))return 'relax';
+  return Object.keys(missing).find(slot=>missing[slot]&&skip!==slot)??'mood';
 }
 export function chooseTurn(plan,state){
   const c=state.current,base=plan.previous?state.previous??c:c;

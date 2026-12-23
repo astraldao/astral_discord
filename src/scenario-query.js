@@ -39,7 +39,7 @@ export function parseScenarioQuery(value,previous={}){
   const wrapped=/^[「『].*(?:\d(?:pl|名|人|時間|版|円)|[一二三四五六七八九十]人).*[」』]$/u.test(text);
   const title=!wrapped&&text.match(/[「『]([^「」『』]{1,48})[」』]/u);
   if(title){
-    if(!/^[\p{L}\p{N}ー・、。，！？!?()々]+$/u.test(title[1])||unsafeScenarioText(title[1]))return null;
+    if(!/^[\p{L}\p{N}ー・、。，！？!?()々‐‑–—-]+$/u.test(title[1])||unsafeScenarioText(title[1]))return null;
     put('keyword',title[1]);
   }
   let s=title?text.replace(title[0],''):text;
@@ -126,6 +126,7 @@ export function filterLabel(f){
 export function similarQuery(item,prior){
   const f={...prior};delete f.keyword;delete f.popular;
   if(item.system)f.system=item.system;
+  if(!f.players&&item.standardPlayers)f.players=item.standardPlayers;
   if(!f.players&&item.minPlayers&&item.minPlayers===item.maxPlayers)f.players=item.minPlayers;
   return {filters:f,similar:item};
 }

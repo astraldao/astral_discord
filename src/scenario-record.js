@@ -31,7 +31,7 @@ const flag={type:'boolean'};
 const explorer=choice('必須','推奨','可','不可');
 const fields={
   title:string(80),author:string(60),circle:string(60),system:string(36),edition:string(24),
-  minPlayers:integer(1,100),maxPlayers:integer(1,100),
+  minPlayers:integer(1,100),maxPlayers:integer(1,100),standardPlayers:integer(1,100),
   voiceMin:integer(1,60000),voiceMax:integer(1,60000),textMin:integer(1,60000),textMax:integer(1,60000),
   otherMin:integer(1,60000),otherMax:integer(1,60000),
   setting:string(70),format:string(48),genre:string(60),theme:string(70),
@@ -77,6 +77,7 @@ export function validateRecord(raw,sources){
   for(const [from,to] of [['minPlayers','maxPlayers'],['voiceMin','voiceMax'],['textMin','textMax'],['otherMin','otherMax']]){
     ensure(clean[from]===null||clean[to]===null||clean[from]<=clean[to]);
   }
+  ensure(clean.standardPlayers===null||clean.minPlayers===null&&clean.maxPlayers===null);
   ensure(clean.saleUrl===null||clean.sourceUrl===clean.saleUrl);
   ensure((clean.price===null)===(clean.currency===null));
   ensure(clean.spll===null||/^[A-Z]?[0-9]{4,12}$/u.test(clean.spll));
@@ -87,14 +88,32 @@ export function validateRecord(raw,sources){
   ensure(clean.ongoingPC!=='必須'||!['可','推奨'].includes(clean.newPC));
   return clean;
 }
-export function validateCatalog(output,sources){
+export function reviewCatalog(output,sources){
   ensure(exactKeys(output,['items'])&&Array.isArray(output.items)&&output.items.length<=5&&sources instanceof Set);
-  const items=new Map();
+  const items=new Map(),rejected=new Set();
+  let skipped=0,unverified=0;
   for(const raw of output.items){
-    const record=validateRecord(raw,sources);
+    ensure(exactKeys(raw,recordKeys));
+    // One unverified listing must not hide unrelated, verified listings.
+    // Never resolve conflicting reports for the same product by taking one.
+    const url=canonicalSource(raw.sourceUrl);
+    ensure(!url||!rejected.has(url));
+    let record;
+    try{record=validateRecord(raw,sources);}
+    catch{
+      ensure(!items.has(url));
+      if(url)rejected.add(url);
+      if([raw.sourceUrl,raw.saleUrl,raw.referenceUrl].some(v=>v!=null&&!sources.has(canonicalSource(v))))unverified++;
+      skipped++;continue;
+    }
     const prior=items.get(record.sourceUrl);
     if(prior)ensure(JSON.stringify(prior)===JSON.stringify(record));
     else items.set(record.sourceUrl,record);
   }
-  return [...items.values()];
+  return {items:[...items.values()],skipped,unverified};
+}
+export function validateCatalog(output,sources){
+  const result=reviewCatalog(output,sources);
+  ensure(!result.skipped);
+  return result.items;
 }

@@ -64,7 +64,7 @@ test('no key means no traffic in any flow, even when requesting fresh info or hi
   const f=fixture(t,{apiKey:'',starter:true});
   for(let i=0;i<4;i++){
     const data=await f.search('最新のCoC');
-    if(i<3){assert.equal(data.rows.length,3);assert.match(data.note,/お休み/);}
+    if(i<3){assert.equal(data.rows.length,4);assert.match(data.note,/お休み/);}
     else assert.equal(data.blocked,true);
   }
   assert.equal(f.calls.length,0);
@@ -171,10 +171,10 @@ test('a provider cannot copy exact fragments of instructions or piece together a
 });
 test('a nonsensical ranking does not fabricate candidates and never falls back to web',async t=>{
   const f=fixture(t,{starter:true,handler:body=>{
-    const r=response(body);r.output.at(-1).content[0].text=JSON.stringify({order:[0,0,7]});return r;
+    const r=response(body);r.output.at(-1).content[0].text=JSON.stringify({order:[0,0,2,7]});return r;
   }});
   f.set(Date.parse('2026-12-25T00:00:00Z'));
-  const result=await f.search();assert.equal(result.rows.length,3);assert.equal(f.calls.length,1);
+  const result=await f.search();assert.equal(result.rows.length,4);assert.equal(f.calls.length,1);
   assert.equal(f.calls[0].body.tools,undefined);assert.equal(f.stats().userWeb,0);
   assert.match(result.note,/不調/);
 });

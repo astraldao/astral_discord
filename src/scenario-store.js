@@ -4,7 +4,7 @@ import {dirname} from 'node:path';
 import {fold,invalidScenario,scenarioId,validateRecord} from './scenario-record.js';
 import {moodMatches,tasteScore} from './scenario-intent.js';
 import {affinity} from './scenario-query.js';
-import {starterChecked,starterRecords} from './scenario-starter.js';
+import {starterBatches} from './scenario-starter.js';
 
 function privateDatabase(path){
   if(path!==':memory:'){
@@ -43,7 +43,8 @@ export function authorizeScope(guild,user,channel){
 }
 function unpack(row){
   if(!row)return null;
-  const record=validateRecord(JSON.parse(row.body));
+  // Before v8.10.1 only fixed player counts and ranges were recorded.
+  const record=validateRecord({standardPlayers:null,...JSON.parse(row.body)});
   if(row.url!==record.sourceUrl||!Number.isSafeInteger(row.checked)||row.checked<0)throw invalidScenario();
   return {...record,checkedAt:row.checked};
 }
@@ -76,7 +77,7 @@ export class ScenarioStore{
   find(guild,query){
     if(!scenarioId(guild))throw invalidScenario();
     if(this.starter&&!this.seeded.has(guild)){
-      this.upsert(guild,starterRecords,starterChecked);
+      for(const {records,checkedAt} of starterBatches)this.upsert(guild,records,checkedAt);
       this.seeded.add(guild);
     }
     const {filters:f,similar}=query;
@@ -99,7 +100,9 @@ export class ScenarioStore{
     }
     if(f.players){
       const min=f.fixed?'=':'<=',max=f.fixed?'=':'>=';
-      and(`json_extract(body,'$.minPlayers')${min}? AND json_extract(body,'$.maxPlayers')${max}?`,f.players,f.playersTo??f.players);
+      const range=`json_extract(body,'$.minPlayers')${min}? AND json_extract(body,'$.maxPlayers')${max}?`;
+      if(f.fixed||f.playersTo)and(range,f.players,f.playersTo??f.players);
+      else and(`((${range}) OR json_extract(body,'$.standardPlayers')=?)`,f.players,f.players,f.players);
     }
     if(f.maxMinutes||f.minMinutes||f.mode){
       const times=[],params=[];

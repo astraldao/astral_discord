@@ -1,8 +1,10 @@
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,escapeMarkdown} from 'discord.js';
 import {adminSectionButton,adminFeatureButton,menuHomeButton,themed} from './ui.js';
+import {nextQuestion} from './scenario-dialogue.js';
 import {questions,tasteLabel,moodMatches} from './scenario-intent.js';
 import {filterLabel,minuteLabel} from './scenario-query.js';
-import {staleAfter} from './scenario-search.js';
+import {describeFailure} from './scenario-failures.js';
+import {resetTime,staleAfter} from './scenario-search.js';
 import {dollar,reservation} from './scenario-budget.js';
 
 const {payload}=themed('trpg','🌙');
@@ -17,6 +19,7 @@ const amount=value=>value.toLocaleString('ja-JP');
 const price=r=>r.price===null?unconfirmed:r.price===0?'無料':r.currency==='JPY'?amount(r.price)+'円':`${amount(r.price)} ${r.currency}`;
 const people=r=>{
   const {minPlayers:a,maxPlayers:b}=r;
+  if(r.standardPlayers)return `基本${r.standardPlayers}PL`;
   if(a&&b)return a===b?`${a}PL固定`:`${a}〜${b}PL`;
   return a?`${a}PL以上`:b?`${b}PL以下`:'人数未確認';
 };
@@ -65,16 +68,30 @@ function compare(r,now){
     `${link(r)}　${checked(r,now)}`,
   ].join('\n')).embeds[0];
 }
-const question=f=>f.budget!==undefined?'予算の上限はいくらまで広げられますか？':
-  f.maxMinutes?'何時間までなら遊べそうですか？':f.players?'人数は何人まで変更できますか？':'何人で遊ぶ予定ですか？';
+function followUp(slot,f){
+  if(slot!=='relax')return questions[slot];
+  const example=f.budget!==undefined?'予算は不問':f.maxMinutes||f.minMinutes?'時間は不問':
+    f.secretHo!==undefined||f.ho!==undefined?'秘匿HOは不問':f.edition?'版は不問':'システムは不問';
+  return `どの条件なら広げられますか？ 「${example}」のように教えてください。`;
+}
+const emptyTitle=c=>c.interrupted?'Web調査は完了していません':
+  c.checkedWeb?'今回の調査で条件に一致する作品は見つかりませんでした':'DB内で条件に一致する作品は見つかりませんでした';
+function resultNotice(c,now,thread=false){
+  if(c.retryAt==null)return c.note;
+  const when=c.retryAt>now?resetTime(c.retryAt)+'（日本時間）以降に':c.retryAt===0?'混雑が落ち着いたら':'';
+  const action=thread?'「もう一度」と送ると、同じ条件で再検索できます。':'再検索ボタンで同じ条件を試せます。';
+  return [when+action,thread?'「DBのみ」と送ると、この相談の外部送信を停止します。':'',c.advisory].filter(Boolean).join('\n');
+}
 const isShelf=s=>s.tab==='saved';
 export const currentRows=s=>isShelf(s)?s.saved:s.result?.rows??[];
 export function searchScreen(s,now,notice=''){
   const rows=currentRows(s),f=s.result?.filters??{},label=filterLabel(f);
   const more=action(s,'more','条件を追加',s.tab==='results'&&!rows.length),search=action(s,'new','条件を入力',true),local=action(s,'local','DBのみ');
   const saved=action(s,'saved',`保存候補 · ${s.saved.length}`),back=action(s,'home','検索へ');
-  const noticeText=[notice,s.tab==='results'&&!notice?s.result.note:''].filter(Boolean).join('\n');
-  const header=noticeText?noticeText+'\n\n':'';
+  const noticeText=[notice,s.tab==='results'&&!notice?resultNotice(s.result,now):''].filter(Boolean).join('\n');
+  const interrupted=s.tab==='results'&&rows.length&&s.result.interrupted;
+  const header=[interrupted==='web'?'Web調査は未完了です。登録済みの候補を表示します。':
+    interrupted==='rank'?'比較を完了できなかったため、DBの順で表示します。':'',noticeText].filter(Boolean).map(t=>t+'\n').join('');
   if(s.tab==='home'){
     return page('シナリオ検索',header+[
       '**遊びたい条件を、いつもの言葉で。**',
@@ -92,8 +109,12 @@ export function searchScreen(s,now,notice=''){
   }
   if(!rows.length){
     if(isShelf(s))return page('保存候補',header+'まだ候補がありません。気になる作品の「候補に保存」を押すと、ここに残せます。',[row(back,menuHomeButton())]);
-    return page('条件に一致する作品は見つかりませんでした',header+`**${label}**\n未確認の項目は一致に含めていません。\n\n${question(f)}\n「予算は不問」「時間指定なし」のように変更できます。`,
-      [row(more,local),row(back,saved)]);
+    const c=s.result;
+    const line=c.interrupted?'登録済みの作品では一致が0件です。条件は保持しています。':
+      '未確認の項目は一致に含めていません。\n\n'+followUp(nextQuestion(c,rows),f);
+    const retry=c.retryAt!=null?[action(s,'retry','同じ条件で再検索',true)]:[];
+    return page(emptyTitle(c),`**${label}**\n${line}\n\n${noticeText}`.trim(),
+      [row(...retry,more.setStyle(retry.length?ButtonStyle.Secondary:ButtonStyle.Primary)),row(local,back,saved)]);
   }
   const r=rows[s.index],pinned=s.saved.some(item=>item.sourceUrl===r.sourceUrl);
   if(s.view==='compare')return {...page('比較','候補を比較',[row(action(s,'list','作品に戻る'),back)]),
@@ -114,7 +135,8 @@ export function searchScreen(s,now,notice=''){
   );
   const components=[
     row(action(s,'detail','詳しい情報',true),toggle),
-    row(action(s,'similar','類似作品を探す'),isShelf(s)?back:more),
+    row(action(s,'similar','類似作品を探す'),isShelf(s)?back:more,
+      ...(!isShelf(s)&&s.result.retryAt!=null?[action(s,'retry','再検索')]:[])),
     ...(group.length>1?[row(picker(s,'jump',`作品を選ぶ · ${s.index+1}/${rows.length}`).addOptions(options))]:[]),
     ...(rows.length>25?[row(action(s,'page',from?'前の25件':'次の25件'))]:[]),row(go),
   ];
@@ -130,8 +152,11 @@ export function scenarioUsage(s){
   const {limits:c}=s;
   const state=!s.online?'DBのみ':s.blockedUntil?`外部調査休止 · ${dateLabel(s.blockedUntil)} 以降に再試行可`:
     s.remaining<reservation('web',c)?'新規Web調査の予算不足':'利用可';
+  const failure=s.lastFailure;
+  const recent=failure?.elapsed==null?'旧版の記録 · 開始時刻':`直近の失敗 · ${(failure.elapsed/1000).toFixed(1)}秒`;
   return {...themed('admin').payload('シナリオ検索 / 使用量',[
     `**${state}**　同時実行 ${s.active}/${c.concurrent}`,'',
+    ...(failure?[`**${recent}**　${dateLabel(failure.at)}`,describeFailure(failure),'']:[]),
     `**Bot全体**　${dateLabel(s.from)} から`,
     `利用額の目安 ${usd(s.cost)} ｜ 予約・不明 ${usd(s.held)}`,
     `残り **${usd(s.remaining)}** / ${usd(s.cap)}`,
@@ -155,14 +180,15 @@ export const threadWelcome=(local,mention)=>page('どんな卓にしましょう
   '開始した方だけが操作できます。「終了」または20分無操作で受付終了。投稿はDiscordに残り、管理者も閲覧できます。個人情報や秘匿内容は書かないでください。',
 ].join('\n'),[]);
 export function threadCard(turn,key,now){
-  const {kind,state}=turn,c=state.current,question=questions[state.asking]??questions.players;
+  const {kind,state}=turn,c=state.current;
+  const question=followUp(state.asking??c?.asking,c?.filters??{})??(c?'':questions.players);
   const say=body=>({content:body,allowedMentions:{parse:[],repliedUser:false}});
-  if(kind==='question')return say(question);
-  if(kind==='help')return say(conversationHint+'\n「最初から」で条件をリセット、「終了」で相談を閉じます。');
+  if(kind==='question')return say((state.dbOnly?'この相談は以降も「DBのみ」で続けます。\n':'')+question);
+  if(kind==='help')return say(conversationHint+'\n「もう一度」で同じ条件を再検索。「DBのみ」でこの相談の外部送信を停止します。'+'\n「最初から」で条件をリセット、「終了」で相談を閉じます。');
   if(kind==='end')return say('相談を終了しました。また遊びたいときは /menu からどうぞ。');
   if(kind==='shelf')return say('保存した候補は /menu → シナリオ検索 →「保存候補」で、あなただけに表示します。');
   if(kind==='notice')return say(turn.note);
-  if(kind==='number')return say(c?.rows.length?'指定した候補を選べませんでした。「一覧」で番号を確認できます。比較には別々の作品を2〜3件選んでください。':'まず、遊びたい人数や雰囲気を教えてください。');
+  if(kind==='number'&&(!c||c.rows.length))return say(c?.rows.length?'指定した候補を選べませんでした。「一覧」で番号を確認できます。比較には別々の作品を2〜3件選んでください。':'まず、遊びたい人数や雰囲気を教えてください。');
   if(kind==='compare'){
     const costed=turn.rows.filter(r=>r.currency==='JPY'&&r.price!==null).sort((a,b)=>a.price-b.price);
     const hint=costed.length===turn.rows.length&&costed[0].price<costed[1].price?
@@ -170,8 +196,11 @@ export function threadCard(turn,key,now){
     return {...say(hint),embeds:turn.rows.map(r=>compare(r,now))};
   }
   const conditions=[filterLabel(c.filters),tasteLabel(c.taste)].filter(Boolean).join('\n');
-  if(!c.rows.length)return say([c.note,'**条件に一致する作品が見つかりませんでした。**',conditions,
-    state.previous?'「戻る」で前の候補に戻れます。':'',question].filter(Boolean).join('\n'));
+  const mode=state.dbOnly?'この相談は「DBのみ」で続けます。':'';
+  const notice=state.dbOnly&&!c.local?'':resultNotice(c,now,true);
+  if(!c.rows.length)return say([mode,`**${conditions}**`,emptyTitle(c)+'。',
+    c.interrupted?'登録済みの作品では一致が0件です。':'',notice,
+    state.previous?.rows.length?'「戻る」で前の候補に戻れます。':'',c.interrupted?'':question].filter(Boolean).join('\n'));
   const r=c.rows[c.index],matched=c.taste.like.filter(tag=>moodMatches(r,tag));
   const mood=matched.length?'公開情報で好みに近い点　'+matched.join('・'):c.taste.like.length?'好みに合うかは公開情報から確認できません。':'';
   const other=c.rows.map((item,n)=>{
@@ -187,7 +216,9 @@ export function threadCard(turn,key,now){
     skills:'推奨技能は '+safe(r.recommended),pc:'新規は '+safe(r.newPC)+'、継続は '+safe(r.ongoingPC),
     setting:'舞台は '+safe(r.setting),story:safe(r.summary),
   })[turn.facet];
-  const notes=[answer,kind==='results'?c.note:'',conditions,mood,c.taste.avoid.length?'苦手な要素の記載がある候補を除きました。記載のない作品も含みます。':'',
+  const fallback=c.interrupted==='web'?'Web調査は未完了です。登録済みの候補を表示します。':
+    c.interrupted==='rank'?'比較を完了できなかったため、DBの順で表示します。':'';
+  const notes=[answer,conditions,...(kind==='results'?[mode,fallback,notice]:[]),mood,c.taste.avoid.length?'苦手な要素の記載がある候補を除きました。記載のない作品も含みます。':'',
     kind==='results'&&c.rows.length>1?'\n'+other:'',kind==='results'?question:''].filter(Boolean);
   const content=notes.join('\n');
   const result=page(`${c.index+1}　${safe(r.title)}`,more,controls);

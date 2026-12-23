@@ -28,6 +28,7 @@ function allowed(s,action){
   if(action==='home')return true;
   if(s.tab==='home')return ['new','local','saved','talk','talklocal'].includes(action)||!!s.result&&['more','resume'].includes(action);
   const rows=currentRows(s);
+  if(action==='retry')return s.tab==='results'&&s.view==='summary'&&!s.result.local&&s.result.retryAt!=null;
   if(!rows.length)return s.tab==='results'&&['more','local','saved'].includes(action);
   if(s.view==='detail')return ['list','save','remove'].includes(action);
   if(s.view==='pick')return ['list','compare'].includes(action);
@@ -97,6 +98,13 @@ export function createScenarioController({guild,client,service,adminAccess,activ
     delete s.form;
     if(name==='talk'||name==='talklocal'){
       notice=await threads.start(ctx,name==='talklocal',authorize);
+    }else if(name==='retry'){
+      if(!(s.result.retryAt>now())){
+        await i.editReply(progressScreen());
+        const result=await service.search(ctx,{retry:s.result},authorize);
+        if(result.blocked)notice=result.note+'\n前の結果を表示しています。';
+        else{s.result=result;s.index=0;}
+      }
     }else if(member||name==='similar'){
       const value=member?i.fields.getTextInputValue('conditions'):undefined;
       const similar=name==='similar'?record:undefined;

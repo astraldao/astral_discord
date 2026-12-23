@@ -17,6 +17,7 @@ const stats={limits:defaults,online:true,active:0,from:now-86400000,until:now+20
   remaining:89.5*dollar,cost:.5*dollar,held:0,web:4,ranks:2,notices:1,requests:7,searches:11,unknown:0,input:9500,
   cache:1000,writes:0,output:5900,reasoning:800,guildWeb:2,userWeb:1,minute:1};
 const state={asking:'budget',current:{...result,index:0,taste:{like:['推理'],avoid:['ホラー']}}};
+const interrupted={source:'DB',filters:{players:10},rows:[],interrupted:'web',retryAt:now+300000,advisory:'',taste:{like:[],avoid:[]}};
 const scenes=[
   ['条件を入力','同じ場所では自分の前の条件から続けられます。',searchScreen({...screen,tab:'home'},now)],
   ['作品の紹介','確認できた情報だけを表示。操作は本人専用です。',searchScreen(screen,now)],
@@ -27,5 +28,11 @@ const scenes=[
   ['非公開スレッド','受付を開始したときの案内です。',threadWelcome(false,false)],
   ['会話で候補を選ぶ','「推理が好き。ホラーは苦手」への返答例です。',threadCard({kind:'results',state},'sample',now)],
   ['この中でどっちが安い？','「1と2を比べて」と送ると、出典と一緒に表示します。',threadCard({kind:'compare',state,rows:result.rows},'sample',now)],
+  ['調査が中断したとき','登録済みの作品に一致がない場合も、10人の条件を保持します。',
+    {embeds:[],...threadCard({kind:'results',state:{current:interrupted}},'sample',now)}],
+  ['フォームから再検索','時刻を過ぎてから、条件を入れ直さずに再検索できます。',
+    searchScreen({...screen,result:interrupted},now)],
+  ['直近の失敗','管理者向けの表示例です。外部サービスのエラー本文は保存しません。',
+    scenarioUsage({...stats,blockedUntil:now+300000,lastFailure:{kind:'web',code:'source',at:now,elapsed:25000}})],
 ];
-process.stdout.write(previewPanels('v8.10　シナリオ検索',scenes));
+process.stdout.write(previewPanels('v8.10.1　シナリオ検索',scenes));

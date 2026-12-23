@@ -108,6 +108,7 @@ export function createScenarioThreads({guild,service,active,now,client=guild.cli
       const result=await service.turn(s.ctx,value,s.state,s.local,check);
       const t=await access(s,original);
       if(s.ending&&!ending)return;
+      if(result.state.dbOnly)s.local=true;
       const key=token(),payload=threadCard(result,key,now());
       sending=true;
       if(button&&value==='保存'){

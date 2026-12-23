@@ -181,3 +181,20 @@ test('end during pending research closes immediately and suppresses earlier queu
   assert.equal(h.calls.length,1);assert.equal(h.sent.length,2);assert.match(h.sent.at(-1).content,/相談を終了/);
   assert.equal((await h.search('CoC',owner,{local:true})).rows.length,0);
 });
+
+test('AI consultation continues with real local 10PL candidates on interruption and can switch permanently to DB-only',async t=>{
+  const h=harness(t,{apiKey:'mock-key',handler:()=>new Response('PRIVATE',{status:503})});
+  await h.start(false);
+  const result=await h.write('10');
+  assert.match(result.content,/Web調査は未完了/);assert.match(result.content,/もう一度/);
+  assert.match(serialized(result),/基本10PL/);assert.match(serialized(result),/10-M-Carnaval/);
+  assert.doesNotMatch(serialized(result),/何人|見つかりません|PRIVATE|503/);
+  const local=await h.write('DBのみ');
+  assert.match(local.content,/DBのみ/);assert.doesNotMatch(local.content,/もう一度|一時停止/);
+  assert.match(await h.start(true),/DBのみ/);
+  h.advance(301000);
+  const refined=await h.write('無料で');
+  assert.match(refined.content,/10PL/);assert.match(serialized(refined),/10-M-Carnaval/);
+  await h.write('もう一度');await h.write('最初から');await h.write('どこか懐かしい雰囲気の物語が好き');
+  assert.equal(h.calls.length,1);assert.equal(h.stats().userWeb,1);
+});

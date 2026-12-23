@@ -205,3 +205,23 @@ test('private DB-only mode stays local for follow-ups and similar searches, incl
   await f.click(shelf,'similar');
   assert.equal(f.calls.length,0);
 });
+
+test('interrupted forms retry from the same private screen, recheck access, preserve filters and avoid early calls',async t=>{
+  const f=ui(t,{starter:false,apiKey:'mock-only-key',handler:(b,n)=>n===1?new Response('PRIVATE',{status:401}):
+    response(b,[item(33,{minPlayers:10,maxPlayers:10})])});
+  const first=await f.search(await f.open(),'new','10人でCoC6');
+  assert.match(summary(first),/Web調査は完了していません/);assert.match(summary(first),/10PL/);
+  assert.doesNotMatch(summary(first),/何人|見つかりません|401|認証/);
+  assert.match(summary((await f.click(first,'retry',undefined,other)).result),/続けられません/);
+  const early=(await f.click(first,'retry')).result;
+  assert.equal(f.calls.length,1);assert.equal(f.stats().minute,1);
+  const status=interaction(owner,{command:'admin'});await f.c.admin(status);
+  assert.match(summary(status.result),/直近の失敗/);assert.match(summary(status.result),/認証/);compact(status.result);
+  f.admin(false);await assert.rejects(f.c.admin(interaction(owner,{command:'admin'})));
+  f.advance(300000);
+  const ok=(await f.click(early,'retry')).result;
+  assert.match(summary(ok),/夜風の手紙33/);
+  assert.deepEqual(JSON.parse(f.calls[1].body.input).conditions,{players:10,system:'CoC',edition:'6版'});
+  await f.click(early,'retry');assert.equal(f.calls.length,2);
+  assert.ok(!controls(ok).some(c=>c.custom_id.endsWith(':retry')));
+});

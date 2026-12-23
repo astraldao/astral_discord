@@ -130,3 +130,22 @@ test('natural negatives, mixed hour/minute lengths, written digits and percentag
   assert.equal(db.find(owner.guild,parse('ロスト率は不問',f.filters)).length,5);
   assert.throws(()=>validateCatalog({items:[item(401),item(401,{price:100})]},new Set([link(401)])));
 });
+
+test('a stated standard 10PL is neither a fixed table nor a range; new starters do not replace newer facts',t=>{
+  const store=new ScenarioStore(':memory:');t.after(()=>store.close());
+  const find=s=>store.find(owner.guild,parse(s));
+  const ten=find('10人');
+  assert.equal(ten.length,2);
+  assert.equal(find('10PL固定')[0].sourceUrl,link(7690106));assert.equal(find('10PL固定').length,1);
+  const [coc]=find('10PLの無料CoC');
+  assert.equal(coc.standardPlayers,10);assert.equal(coc.minPlayers,null);assert.equal(coc.maxPlayers,null);
+  assert.equal(find('「10-M-Carnaval」')[0].sourceUrl,link(6717963));
+  assert.equal(find('「アイドル-総選挙前夜の悲劇-」')[0].sourceUrl,link(7690106));
+  assert.equal(coc.title,'10-M-Carnaval');assert.equal(coc.edition,null);
+  assert.equal(find('9〜10人').length,0);assert.equal(find('10PLのCoC6版').length,0);
+  assert.throws(()=>validateRecord(item(45,{standardPlayers:2})));
+  assert.throws(()=>validateRecord(item(45,{standardPlayers:0,minPlayers:null,maxPlayers:null})));
+  const current=item(6717963,{minPlayers:10,maxPlayers:10,price:25});
+  store.upsert(sub.guild,[current],start);
+  const [kept]=store.find(sub.guild,parse('10PLのCoC'));assert.equal(kept.checkedAt,start);assert.equal(kept.price,25);
+});
