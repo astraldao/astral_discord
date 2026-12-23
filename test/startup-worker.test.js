@@ -42,6 +42,12 @@ test('the supervised worker accepts commands while optional work is blocked and 
   await seen('editing-calendar');
   await seen('sub-registered');
   assert.equal(await suggest(S,'after'),'read');
+  worker.send({type:'scenario',action:'menu'});
+  const home=await seen('screen-menu');assert.match(home.title,/シナリオ検索/);
+  worker.send({type:'scenario',action:'local',customId:home.id});
+  const form=await seen('form');
+  worker.send({type:'scenario',action:'submit',customId:form.id});
+  const result=await seen('screen-submit');assert.match(result.title,/星の神話、エンドロール/);
   for(const kind of ['editing-lobby','loading-sub','profile','editing-calendar'])assert.equal(events.filter(m=>m.type===kind).length,1);
   worker.send({type:'prepare-update',id:'done'});
   const end=await wait(m=>m.id==='done');

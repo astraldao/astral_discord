@@ -1,3 +1,4 @@
+import {loadScenarioSearch} from './scenario-search.js';
 import {createStartup} from './startup.js';
 import {createScheduleHub} from './schedule-hub.js';
 import {currentScheduleMonth} from './schedule-store.js';
@@ -36,10 +37,11 @@ const readingActive=()=>[...runtimes.values()].some(r=>r.readingActive());
 const voiceBusy=()=>sharedResources.imageBusy||[...runtimes.values()].some(r=>r.voiceBusy());
 const globalBusy=()=>startup.busy||network?.busy||sharedResources.busy||[...runtimes.values()].some(r=>r.busy())||resourcePresence.activeCount>1;
 const voiceProbe=createVoiceBenchmark({version:botVersion,onDiagnostic:info=>console.warn('速度測定の操作:',`v${botVersion}`,JSON.stringify(info)),canStart:()=>{if(globalBusy()||voiceBusy())throw new ServerNetworkError('別サーバーを含む操作が進行中です。完了後に測定してください。');},activity:()=>resourcePresence.activity()});
+const scenarioSearch=await loadScenarioSearch(env);
 const diceJudge=createBeatApiDiceJudge({apiKey:env.BEATAPI_API_KEY,model:env.BEATAPI_JEV_MODEL,paidFallback:env.BEATAPI_JEV_PAID_FALLBACK});
 async function loadRuntime(id){
  const guild=await client.guilds.fetch(id);
- return createGuildRuntime({client,guild,root:networkGuildRoot(env.GUILD_ID,id),env,runtimeEnv,resourcePresence,updateClient,diceJudge,voiceProbe,botVersion,network,globalBusy,voiceBusy,readingActive,sharedResources,scheduleHub,initialMonth:()=>initialMonth});
+ return createGuildRuntime({client,guild,root:networkGuildRoot(env.GUILD_ID,id),env,runtimeEnv,resourcePresence,updateClient,diceJudge,scenarioSearch,voiceProbe,botVersion,network,globalBusy,voiceBusy,readingActive,sharedResources,scheduleHub,initialMonth:()=>initialMonth});
 }
 function startupWarning(kind){
  console.warn(({panels:'設置済みパネルの権限と投稿を動作診断で確認してください。',profile:'プロフィール更新を確認してください。',month:'共有予定表の月の自動更新を確認してください。',sub:'サブサーバーの初期化を確認してください。',network:'スレッド同期の状態を確認してください。'})[kind]??'起動時の処理を確認してください。');
@@ -77,7 +79,7 @@ client.on('roleDelete',r=>route(r.guild.id,'revalidate'));
 client.on('voiceStateUpdate',(before,after)=>route(after.guild.id,'voice',before,after));
 client.on('error',e=>console.error('Discord接続:',e.code??e.name));
 function freeze(){startup.freeze();clearInterval(monthTimer);resourcePresence.stop();voiceProbe.close();network?.freeze();}
-async function drain(){await startup.drain();await network?.drain();await scheduleHub.close();await runtimeEnv.tail;updateClient.close();await client.destroy();}
+async function drain(){await startup.drain();await network?.drain();await scheduleHub.close();scenarioSearch?.close();await runtimeEnv.tail;updateClient.close();await client.destroy();}
 if(env.ASTRAL_SUPERVISED==='1'&&process.connected){const lifecycle=createUpdateLifecycle({snapshot:()=>runtimeEnv.snapshot().running,accept:m=>m.runtimeRevision===undefined||m.runtimeRevision===runtimeEnv.snapshot().revision,busy:()=>startup.busy||!!network?.busy||resourcePresence.activeCount>0||[...runtimes.values()].some(r=>r.busy()),freeze,drain,send:(m,done)=>process.send(m,done??(()=>{})),exit:code=>process.exit(code)});
  process.on('message',m=>{if(m?.type==='update-presence'){resourcePresence.setUpdating(m.updating);resourcePresence.setRestarting(!!m.restarting);return;}if(m?.type==='activate')startup.activate();else void lifecycle(m);});}
 for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{freeze();const force=setTimeout(()=>process.exit(0),12000);force.unref();void(async()=>{while(resourcePresence.activeCount>0)await delay(50);await drain();process.exit(0);})().catch(()=>process.exit(1));});

@@ -2,7 +2,7 @@
 import {Client,ChannelType,Collection} from 'discord.js';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {ScheduleStore} from '../../src/schedule-store.js';
-import {A,B,D,G,M,S,T,fakeGuild} from './server-network-fixture.js';
+import {A,B,D,G,M,S,T,U,fakeGuild} from './server-network-fixture.js';
 
 const scheduled=new ScheduleStore('data/schedules.json');
 await mkdir('data',{recursive:true});
@@ -20,7 +20,7 @@ for(const guild of [main,other])guild.commands={create:async c=>c,fetch:async()=
 main.channels.cache.set(A,{id:A,guildId:G,type:ChannelType.GuildVoice,messages:{
  async fetch(){return {id:M,channelId:A,author:{id:B},components:[{components:[{customId:'vc:open'}]}],async edit(){send('editing-lobby');await edit.promise;}};}
 }});
-main.channels.cache.set(D,{id:D,type:ChannelType.GuildText,guildId:G,permissionsFor:()=>({has:()=>true}),messages:{
+main.channels.cache.set(D,{id:D,type:ChannelType.GuildText,guildId:G,isTextBased:()=>true,permissionsFor:()=>({has:()=>true}),messages:{
  async fetch(){return {id:T,author:{id:B},channelId:D,components:[{components:[{customId:`schedule:panel:${post}`}]}],async edit(){send('editing-calendar');}};}
 }});
 let client;
@@ -38,6 +38,23 @@ Client.prototype.login=async function(){
 };
 process.on('message',m=>{
   if(m.type==='resolve'){edit.resolve();sub.resolve();}
+  if(m.type==='scenario'){
+    const {action,customId}=m;
+    client.emit('interactionCreate',{
+      guildId:G,channelId:D,user:{id:U},commandName:'menu',customId,isChatInputCommand:()=>action==='menu',
+      isModalSubmit:()=>action==='submit',isButton:()=>action==='local',isAnySelectMenu:()=>false,isStringSelectMenu:()=>false,
+      options:{getString:()=> 'scenario'},fields:{getTextInputValue:()=> '3PL シティ'},
+      message:customId?{flags:{has:()=>true}}:undefined,
+      async deferReply(){this.deferred=true;},async deferUpdate(){this.deferred=true;},
+      async showModal(form){this.replied=true;process.send({type:'form',id:form.toJSON().custom_id});},
+      async editReply(payload){
+        const title=payload.embeds[0].toJSON().title;
+        if(title.includes('検索中'))return;
+        const controls=payload.components.flatMap(c=>c.toJSON().components);
+        process.send({type:'screen-'+action,title,id:controls.find(c=>c.custom_id.endsWith(':local'))?.custom_id});
+      },
+    });
+  }
   if(m.type==='suggest')client.emit('interactionCreate',{guildId:m.guildId,isAutocomplete:()=>true,commandName:'menu',
     options:{getFocused:()=>({name:'操作',value:'ずんだもん'})},
     respond:async rows=>process.send({type:'suggestion',request:m.request,value:rows[0]?.value??null})});

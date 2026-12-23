@@ -50,7 +50,9 @@ export async function ensureReleaseDependencies(source){
 }
 export function runFile(command,args,{cwd,timeout=300000,capture=false,signal}={}){
   return new Promise((accept,reject)=>{
-    const child=spawn(command,args,{cwd,shell:false,stdio:capture?['ignore','pipe','ignore']:'inherit'});
+    const env={...process.env};
+    for(const name of ['OPENAI_API_KEY','DISCORD_TOKEN','BEATAPI_API_KEY'])delete env[name];
+    const child=spawn(command,args,{cwd,env,shell:false,stdio:capture?['ignore','pipe','ignore']:'inherit'});
     let output='',failed=false;
     const fail=()=>{failed=true;child.kill('SIGKILL');};
     const timer=setTimeout(fail,timeout);

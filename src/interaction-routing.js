@@ -5,7 +5,7 @@ const definitions=[
   ['menu','mainMenu','handle'],['servers','serverNetwork','handle'],['read','backupReader','handle'],
   ['perf','speedMeasurements','handle'],['restart','restarts','handle'],['runtime','runtimeSettings','handle'],
   ['image','imageWorkshop','handle'],['banner','banner','handle'],['updates','versions','handle'],['admin','admin','handle'],
-  ['densuke','densuke','handle'],['trpg','trpg','handle'],['profile','profile','handle'],['forum','forumTags','handle'],
+  ['densuke','densuke','handle'],['trpg','trpg','handle'],['scenario','scenarios','handle'],['profile','profile','handle'],['forum','forumTags','handle'],
   ['calendars','sharedSchedules','handle'],['schedule','schedule','handle'],
   ['bj','blackjack','handle'],['casino','casino','handle'],['rps','rps','handle'],['four','four','handle'],
   ['wallet','chipAccount','handle'],['chips','chipTools','handle'],['work','chipTools','handle'],['game','blackjack','handle'],

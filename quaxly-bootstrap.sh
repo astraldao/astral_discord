@@ -31,7 +31,7 @@ node --check "$stage/source/scripts/supervisor.js"
 for item in src scripts dictionaries assets test; do
   cp -R "$stage/source/$item" .
 done
-for item in index.js package.json package-lock.json setup-voicevox.sh start.sh README.md .gitignore .env.example; do
+for item in index.js package.json package-lock.json setup-voicevox.sh start.sh README.md .gitignore .env.example scenario-search.example.json; do
   cp "$stage/source/$item" "$item"
 done
 npm ci --omit=dev --ignore-scripts --no-audit --no-fund

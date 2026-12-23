@@ -49,12 +49,13 @@ import {createCasinoController} from './casino-ui.js';
 import {createBlackjackController} from './blackjack-ui.js';
 import {createProfileController} from './profile-ui.js';
 import {TrpgStore} from './trpg-store.js';
+import {createScenarioController} from './scenario-ui.js';
 import {createTrpgController} from './trpg-ui.js';
 import {text,themed,themeForNamespace,openButton,cancelButton,countdownCard,waitingCard,menuHomeButton} from './ui.js';
 const {payload}=themed('voice');
 // The release tree, package cache and disk belong to one Bot process.
 const estimateCapacity=createUpdateCapacity();
-export async function createGuildRuntime({client,guild,root,env,runtimeEnv,resourcePresence,updateClient,diceJudge,voiceProbe,botVersion,network,globalBusy,voiceBusy,readingActive=()=>false,sharedResources,scheduleHub,initialMonth=()=>null}) {
+export async function createGuildRuntime({client,guild,root,env,runtimeEnv,resourcePresence,updateClient,diceJudge,scenarioSearch,voiceProbe,botVersion,network,globalBusy,voiceBusy,readingActive=()=>false,sharedResources,scheduleHub,initialMonth=()=>null}) {
 const settings=new SettingsStore(`${root}/settings.json`,{version:1,lobbyId:null,targetIds:[],seconds:5,voice:true,enforce:true,panel:null});
 await settings.load();
 const shortcuts=await new ShortcutStore(`${root}/shortcuts.json`).load().catch(()=>{console.warn('ボタン配置を読み込めないため標準の配置を使います。');return null;});
@@ -250,10 +251,11 @@ function settingsChanged(stage) {
     casino=createCasinoController({guild,wallet:gameWallets,openWork:i=>chipTools.openWork(i)});
     blackjack=createBlackjackController({guild,wallet:gameWallets,openWallet:i=>chipAccount.openSelf(i),openTransfer:i=>chipTools.openTransfer(i),openCasual:i=>rps.open(i),openFour:i=>four.open(i),openWork:i=>chipTools.openWork(i),openCasino:(i,kind)=>casino.open(i,kind),casinoCurrent:i=>casino.current(i)});
     profile=createProfileController({store:personalReadings,guild,words:()=>settings.get().words});
+    const scenarios=createScenarioController({guild,service:scenarioSearch,adminAccess:globalAccess,active:()=>!stopping&&network.ids().includes(guild.id)});
     mainMenu=createMainMenu({guild,shortcuts,capabilities:i=>{
       const job=pending.get(i.user.id),reading=backupReader.state;
       return {entryPending:!!job&&!job.abort.signal.aborted,entryAhead:job?.ahead,gameActive:blackjack.current(i)?.game?.phase==='playing',readingWaiting:reading?.owner===i.user.id?reading.queue.length:undefined,readingOwned:reading?.owner===i.user.id,readingPaused:reading?.owner===i.user.id&&reading.paused,readingEnabled:backupEnabled,diceEnabled:settings.chatDiceEnabled,diceFullContent:client.options.intents.has(GatewayIntentBits.MessageContent)};
-    },openVc:i=>choose(i),openRead:(i,action)=>backupReader.handle(i,action),openGame:i=>blackjack.lobby(i),openProfile:i=>profile.open(i),openWallet:i=>chipAccount.openSelf(i),openCalendar:i=>sharedSchedules.open(i),openWorkshop:i=>imageWorkshop.open(i)});
+    },openVc:i=>choose(i),openRead:(i,action)=>backupReader.handle(i,action),openGame:i=>blackjack.lobby(i),openProfile:i=>profile.open(i),openWallet:i=>chipAccount.openSelf(i),openCalendar:i=>sharedSchedules.open(i),openWorkshop:i=>imageWorkshop.open(i),openScenario:i=>scenarios.open(i)});
     trpg=createTrpgController({store:trpgStore,guild,active:()=>!stopping});
     restarts=createRestartController({guild,access:globalAccess,store:runtimeEnv,rpc:updateClient,supported:env.ASTRAL_RESTART_PROTOCOL==='1'&&process.connected,blocker:maintenanceBlocker});
     runtimeSettings=createRuntimeEnvController({guild,access:globalAccess,store:runtimeEnv,active:()=>!stopping});
@@ -261,8 +263,8 @@ function settingsChanged(stage) {
       version:botVersion,entries:pending.size,speech:backupReader.active,paused:backupReader.state?.paused,
       waiting:backupReader.state?.queue.length,voiceStopped:!backupReader.active&&!!backupReader.lastFailure,
       restart:guild.id===env.GUILD_ID&&runtimeEnv.snapshot?.().pending===true,
-    }),securityScan:createSecurityScan(),refreshPanel,changed:settingsChanged,pendingTickets,blockEntries,openDensuke:i=>densuke.open(i),openTrpg:i=>trpg.open(i),openForum:i=>forumTags.open(i),openChips:i=>chipAccount.openAdmin(i),openSchedule:i=>schedule.openAdmin(i),openUpdates:i=>versions.open(i),openBanner:i=>banner.open(i),openRuntime:i=>runtimeSettings.open(i),openRestart:i=>restarts.open(i),openPerformance:i=>speedMeasurements.open(i),openServers:i=>network.ui.open(i),jevTest:diceJudge,jevAccess:globalAccess,diagnose:createDiagnostics({settings,guild,startup:panels.snapshot,interactionTiming:timing.snapshot,diceState:()=>({enabled:settings.chatDiceEnabled,fullContent:client.options.intents.has(GatewayIntentBits.MessageContent),judge:diceJudge.snapshot(),activity:chatDice.snapshot()}),version:botVersion,pendingCount:()=>pending.size,backupState:()=>({enabled:backupEnabled,active:backupReader.active,lastFailure:backupReader.lastFailure,metrics:backupReader.state?.metrics,waiting:backupReader.state?.queue.length,paused:backupReader.state?.paused})})});
-    interactionHandlers=createInteractionHandlers({serverNetwork:network.ui,mainMenu,backupReader,speedMeasurements,restarts,runtimeSettings,banner,imageWorkshop,versions,admin,densuke,trpg,profile,forumTags,sharedSchedules,schedule,blackjack,casino,rps,four,chipAccount,chipTools});
+    }),securityScan:createSecurityScan(),refreshPanel,changed:settingsChanged,pendingTickets,blockEntries,openDensuke:i=>densuke.open(i),openTrpg:i=>trpg.open(i),openScenarios:i=>scenarios.admin(i),openForum:i=>forumTags.open(i),openChips:i=>chipAccount.openAdmin(i),openSchedule:i=>schedule.openAdmin(i),openUpdates:i=>versions.open(i),openBanner:i=>banner.open(i),openRuntime:i=>runtimeSettings.open(i),openRestart:i=>restarts.open(i),openPerformance:i=>speedMeasurements.open(i),openServers:i=>network.ui.open(i),jevTest:diceJudge,jevAccess:globalAccess,diagnose:createDiagnostics({settings,guild,startup:panels.snapshot,interactionTiming:timing.snapshot,diceState:()=>({enabled:settings.chatDiceEnabled,fullContent:client.options.intents.has(GatewayIntentBits.MessageContent),judge:diceJudge.snapshot(),activity:chatDice.snapshot()}),version:botVersion,pendingCount:()=>pending.size,backupState:()=>({enabled:backupEnabled,active:backupReader.active,lastFailure:backupReader.lastFailure,metrics:backupReader.state?.metrics,waiting:backupReader.state?.queue.length,paused:backupReader.state?.paused})})});
+    interactionHandlers=createInteractionHandlers({serverNetwork:network.ui,scenarios,mainMenu,backupReader,speedMeasurements,restarts,runtimeSettings,banner,imageWorkshop,versions,admin,densuke,trpg,profile,forumTags,sharedSchedules,schedule,blackjack,casino,rps,four,chipAccount,chipTools});
 async function interaction(interaction) {
   if (!ready || interaction.guildId !== guild.id) return;
   if(interaction.isAutocomplete?.())return suggestCommand(interaction);
@@ -393,8 +395,8 @@ return {
  activate(){if(!stopping){ready=true;panels.activate();}},
  readingActive:()=>!!backupReader?.active,
  voiceBusy:()=>!!backupReader?.active||pending.size>0||queue.size>0,
- busy:()=>updateBusy({pending:pending.size+finalEdits.size,accounts:gameWallets.accounts.values(),sessions:[blackjack?.sessions,rps?.sessions,four?.sessions,chipTools?.work]})||!!backupReader?.active||scheduleHub?.busy===true,
- freeze(){stopping=true;ready=false;panels.stop();stopScheduleRefresh();banner?.close();imageWorkshop?.close();void backupReader?.close();for(const job of pending.values())job.abort.abort();},
+ busy:()=>scenarioSearch?.busy===true||updateBusy({pending:pending.size+finalEdits.size,accounts:gameWallets.accounts.values(),sessions:[blackjack?.sessions,rps?.sessions,four?.sessions,chipTools?.work]})||!!backupReader?.active||scheduleHub?.busy===true,
+ freeze(){stopping=true;ready=false;panels.stop();stopScheduleRefresh();scenarios.close();banner?.close();imageWorkshop?.close();void backupReader?.close();for(const job of pending.values())job.abort.abort();},
  async drain(){await backupReader?.close();await Promise.all([...finalEdits,shortcuts?.tail,settings.tail,personalReadings?.tail,trpgStore.tail,scheduleStore.tail,gameWallets.tail]);},
 };
 }

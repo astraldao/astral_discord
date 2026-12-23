@@ -48,7 +48,7 @@ export function mainMenuGuideScreen(topic,capabilities,requested='steps'){
   ]}),attachments:[]};
 }
 
-export function createMainMenu({guild,openVc,openRead,openGame,openProfile,openWallet,openCalendar,openWorkshop,shortcuts,capabilities=()=>({}),now=()=>Date.now(),access=async i=>{
+export function createMainMenu({guild,openVc,openRead,openGame,openProfile,openWallet,openCalendar,openWorkshop,openScenario,shortcuts,capabilities=()=>({}),now=()=>Date.now(),access=async i=>{
   const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels.fetch(i.channelId,{force:true})]);
   if(!channel?.permissionsFor(member)?.has(P.ViewChannel))throw new MenuUiError('このチャンネルの閲覧権限を確認してください。');
   return {admin:member.permissions.has(P.Administrator)};
@@ -67,7 +67,7 @@ export function createMainMenu({guild,openVc,openRead,openGame,openProfile,openW
     if(!i.deferred&&!i.replied){if(i.message?.flags?.has(MessageFlags.Ephemeral))await i.deferUpdate();else await i.deferReply({flags:MessageFlags.Ephemeral});}
     const editing=isShortcutControl('menu',i.customId);
     const helpView=i.customId?.match(/^menu:help-view:([a-z]{1,16})$/);
-    const click=i.customId?.match(/^menu:(open|vc|read|game|stop|profile|wallet|calendar|workshop|help|help-topic|recent|find)$/);
+    const click=i.customId?.match(/^menu:(open|vc|read|game|stop|profile|wallet|calendar|scenario|workshop|help|help-topic|recent|find)$/);
     if(i.customId&&!click&&!helpView&&!editing)throw new MenuUiError('メニューを開き直してください。');
     let action=helpView?'help-view':click?.[1]??(editing?'edit':i.options?.getString('操作')??'open');
     const permission=await access(i);
@@ -105,6 +105,7 @@ export function createMainMenu({guild,openVc,openRead,openGame,openProfile,openW
     else if(action==='profile')await openProfile(i);
     else if(action==='wallet')await openWallet(i);
     else if(action==='calendar')await openCalendar(i);
+    else if(action==='scenario')await openScenario(i);
     else if(action==='workshop')await openWorkshop(i);
     else if(action==='read'||action==='stop')await openRead(i,action==='stop'?'stop':'status');
     else throw new MenuUiError('操作を選び直してください。');

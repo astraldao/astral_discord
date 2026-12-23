@@ -12,6 +12,8 @@ const aliases={
   stop:'終了 止める とめる ていし 読上停止 よみあげをとめる',
   profile:'なまえ 名前 よみかた よみがな 呼び名 自分 ふりがな ニックネーム',
   wallet:'ちっぷ 財布 履歴 残高 譲渡 渡す 送る ざんだか',
+  scenario:'しなりお シナリオ検索 TRPG 探す 作品 比較 保存候補 おすすめ クトゥルフ coc 秘匿HO',
+  'open-scenarios':'シナリオ検索 使用量 予算 上限 残額 調査 openai terra luna',
   workshop:'画像工房 がぞう こうぼう 画像加工 変換 サイズ 絵文字 スタンプ 切り抜き 圧縮 png jpeg',
   dice:'ダイス さいころ だいす サイゼロール ロール 1d100 振る ふる 式 ルール',
   'open-schedule':'カレンダー よてい 予定表 スケジュール 共有投稿 共有する 予定の共有 予定表を共有 予定を追加 予定の追加 予定表の共有 追加 編集 色 取り込み ics',
@@ -38,7 +40,7 @@ const entry=(value,name,label=name,description='')=>({
 });
 const names={read:'読み上げを開く',game:'ゲームを開く',calendar:'このチャンネルの予定表',stop:'読み上げを停止',dice:'チャットダイスの使い方'};
 const catalog={
-  menu:['vc','read','game','calendar','stop','profile','wallet','workshop','dice'].map(value=>entry(value,names[value]??menuDestinations[value].label,menuDestinations[value]?.label,menuDestinations[value]?.summary)),
+  menu:['vc','read','game','calendar','stop','profile','wallet','workshop','scenario','dice'].map(value=>entry(value,names[value]??menuDestinations[value].label,menuDestinations[value]?.label,menuDestinations[value]?.summary)),
   admin:adminDestinations.map(d=>entry(d.action,`${d.categoryLabel} / ${d.label}`,d.label,d.description)),
 };
 export const commandAction=(command,value)=>Object.hasOwn(catalog,command)&&catalog[command].some(item=>item.value===value);

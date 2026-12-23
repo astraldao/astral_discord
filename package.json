@@ -1,6 +1,6 @@
 {
   "name": "astral-voice-lobby",
-  "version": "8.8.0",
+  "version": "8.9.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -20,7 +20,7 @@
     "@discordjs/voice": "0.19.2",
     "discord.js": "14.27.0",
     "opusscript": "0.0.8",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "sharp": "0.35.5"
   },
   "devDependencies": {

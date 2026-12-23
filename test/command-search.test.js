@@ -18,8 +18,8 @@ test('the two optional search fields return finite, fully reachable choices whil
       assert.ok(commandChoices(c.name,name).some(r=>r.value===value),name);
     }
   }
-  const examples={menu:{'ｶﾚﾝﾀﾞｰ':'calendar','よみあげ':'read','ずんだモン':'read','読み上げ 停止':'stop','ｖｃ':'vc','サイゼ':'dice','１Ｄ１００':'dice','しーと':undefined,'チップ':'wallet','絵文字':'workshop','呼び名':'profile','あそぶ':'game'},
-    admin:{'環境変数':'open-runtime','スレッド 同期':'open-servers','サーバーコピー':'open-servers','更新':'open-updates','ｼﾝﾀﾞﾝ':'diagnose','じぇぶ':'diagnose','Ｊｅｖ':'diagnose','ぜいじゃくせい':'open-security','にってい':'open-densuke','いあきゃら':'open-trpg','共有投稿':'open-schedule','再起動':'open-restart','記録なし':undefined}};
+  const examples={menu:{'しなりお':'scenario','CoC':'scenario','ｶﾚﾝﾀﾞｰ':'calendar','よみあげ':'read','ずんだモン':'read','読み上げ 停止':'stop','ｖｃ':'vc','サイゼ':'dice','１Ｄ１００':'dice','しーと':undefined,'チップ':'wallet','絵文字':'workshop','呼び名':'profile','あそぶ':'game'},
+    admin:{'検索 予算':'open-scenarios','環境変数':'open-runtime','スレッド 同期':'open-servers','サーバーコピー':'open-servers','更新':'open-updates','ｼﾝﾀﾞﾝ':'diagnose','じぇぶ':'diagnose','Ｊｅｖ':'diagnose','ぜいじゃくせい':'open-security','にってい':'open-densuke','いあきゃら':'open-trpg','共有投稿':'open-schedule','再起動':'open-restart','記録なし':undefined}};
   for(const [command,queries] of Object.entries(examples))for(const [query,top] of Object.entries(queries))assert.equal(commandChoices(command,query)[0]?.value,top,query);
   for(const key of ['constructor','__proto__','save','install-panel','unknown','stop:abc'])assert.ok(!commandAction('admin',key));
   assert.deepEqual(commandChoices('__proto__'),[]);assert.deepEqual(commandChoices('menu','a'.repeat(101)),[]);

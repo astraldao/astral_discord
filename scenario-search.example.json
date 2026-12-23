@@ -1,0 +1,12 @@
+{
+  "perMinute": 3,
+  "userWebDaily": 5,
+  "guildWebDaily": 20,
+  "concurrent": 2,
+  "maxWebCalls": 5,
+  "budgetUSD": 90,
+  "billingDay": 1,
+  "minimumResults": 3,
+  "noticeCooldownSeconds": 60,
+  "outageSeconds": 300
+}

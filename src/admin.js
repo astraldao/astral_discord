@@ -152,7 +152,7 @@ export function adminModal(s,kind,c) {
   else modal.addComponents(input('value',kind==='seconds'?'待機秒数（3〜15秒）':'音量（10〜60%）',2,draft??String(c[kind])));
   return modal;
 }
-export function createAdminController({settings,guild,shortcuts,homeStatus=()=>null,refreshPanel,changed,pendingCount,pendingTickets,blockEntries,openDensuke,openTrpg,openForum,openChips,openSchedule,openUpdates,openBanner,openRuntime,openRestart,openPerformance,openServers,diagnose,jevTest,jevAccess,securityScan,access=async i=>{const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels?.fetch(i.channelId,{force:true})]);return canConfigure(member.permissions)&&channel?.permissionsFor(member)?.has(P.ViewChannel)===true;}}) {
+export function createAdminController({settings,guild,shortcuts,homeStatus=()=>null,refreshPanel,changed,pendingCount,pendingTickets,blockEntries,openDensuke,openTrpg,openScenarios,openForum,openChips,openSchedule,openUpdates,openBanner,openRuntime,openRestart,openPerformance,openServers,diagnose,jevTest,jevAccess,securityScan,access=async i=>{const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels?.fetch(i.channelId,{force:true})]);return canConfigure(member.permissions)&&channel?.permissionsFor(member)?.has(P.ViewChannel)===true;}}) {
   const sessions=new AdminSessions();
   const editor=createShortcutEditor({scope:'admin',store:shortcuts,access,options:()=>{const c=settings.get();return {setup:!c.lobbyId||!c.targetIds.length};}});
   const screen=(s,note='',matches)=>({...(s.view==='jev-test'?jevDiagnosticsScreen(s):s.view==='diagnostics-help'?diagnosticsHelpScreen(s):s.view==='security'?securityScreen(s):s.view==='diagnostics'?diagnosticsScreen(s):adminScreen(s,settings.get(),id=>guild.channels.cache.get(id)?.name??`削除済みのVC (${id})`,note,{status:s.view==='home'?homeStatus():null,pins:s.view==='home'?shortcuts?.get(s.userId,'admin'):undefined,matches})),attachments:[]});
@@ -207,6 +207,7 @@ export function createAdminController({settings,guild,shortcuts,homeStatus=()=>n
       if(action==='open-chips'){if(!openChips)throw new AdminError('チップ管理を利用できません。');await openChips(interaction);return;}
       if(action==='open-densuke'){if(!openDensuke)throw new AdminError('日程調整を利用できません。');await openDensuke(interaction);return;}
       if(action==='open-forum'){if(!openForum)throw new AdminError('投稿タグを利用できません。');await openForum(interaction);return;}
+      if(action==='open-scenarios'){if(!openScenarios)throw new AdminError('使用量を確認できません。');await openScenarios(interaction);return;}
       if(action==='open-trpg'){if(!openTrpg)throw new AdminError('卓管理を利用できません。');await openTrpg(interaction);return;}
       if(action==='word-edit'){
         const word=interaction.values?.length===1&&settings.get().words.slice(s.page*10,(s.page+1)*10).find(w=>w.surface===interaction.values[0]);if(!word)throw new AdminError('読み方を選び直してください。');

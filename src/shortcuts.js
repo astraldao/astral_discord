@@ -20,7 +20,7 @@ export function homeShortcuts(scope,items,options){
 
 // Reserve space for three buttons and their padding at phone width. Keep
 // full names in the picker and shorten only as many labels as needed.
-const shortNames={'VC設定をはじめる':'VC設定','自分の読み方':'読み方','自分のチップ':'チップ','読み上げ操作':'読み上げ',
+const shortNames={'シナリオ検索':'作品検索','検索の使用量':'使用量','VC設定をはじめる':'VC設定','自分の読み方':'読み方','自分のチップ':'チップ','読み上げ操作':'読み上げ',
   '卓・キャラシ':'卓管理','入室パネル':'パネル','Botのバナー':'バナー','バージョン管理':'更新管理',
   '脆弱性診断':'脆弱性','サーバー連携':'連携設定','チップ管理':'チップ','現在の設定':'設定一覧','再起動の確認':'再起動',
   'Botを再起動':'再起動','設定を確認':'設定一覧','ENV・起動設定':'起動設定'};

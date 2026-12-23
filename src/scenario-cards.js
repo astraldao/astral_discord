@@ -1,0 +1,143 @@
+import {ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,escapeMarkdown} from 'discord.js';
+import {adminSectionButton,adminFeatureButton,menuHomeButton,themed} from './ui.js';
+import {filterLabel,minuteLabel} from './scenario-query.js';
+import {staleAfter} from './scenario-search.js';
+import {dollar,reservation} from './scenario-budget.js';
+
+const {payload}=themed('trpg','🌙');
+const row=(...components)=>new ActionRowBuilder().addComponents(components);
+const action=(s,name,label,main=false)=>new ButtonBuilder().setCustomId(`scenario:${s.key}:${name}`).setLabel(label).setStyle(main?ButtonStyle.Primary:ButtonStyle.Secondary);
+const picker=(s,name,label)=>new StringSelectMenuBuilder().setCustomId(`scenario:${s.key}:${name}`).setPlaceholder(label);
+const page=(title,body,components,options)=>({...payload(title,body,{components,...options}),attachments:[]});
+const unconfirmed='未確認',safe=value=>value==null?unconfirmed:escapeMarkdown(value);
+const yesNo=flag=>flag==null?unconfirmed:flag?'あり':'なし';
+const dateLabel=ms=>`<t:${Math.floor(ms/1000)}:f>`;
+const amount=value=>value.toLocaleString('ja-JP');
+const price=r=>r.price===null?unconfirmed:r.price===0?'無料':r.currency==='JPY'?amount(r.price)+'円':`${amount(r.price)} ${r.currency}`;
+const people=r=>{
+  const {minPlayers:a,maxPlayers:b}=r;
+  if(a&&b)return a===b?`${a}PL固定`:`${a}〜${b}PL`;
+  return a?`${a}PL以上`:b?`${b}PL以下`:'人数未確認';
+};
+function time(r,mode){
+  const a=r[mode+'Min'],b=r[mode+'Max'];
+  if(a&&b)return a===b?minuteLabel(a):a%60===0&&b%60===0?`${a/60}〜${b/60}時間`:`${minuteLabel(a)}〜${minuteLabel(b)}`;
+  return a?minuteLabel(a)+'以上':b?minuteLabel(b)+'以内':unconfirmed;
+}
+const system=r=>[safe(r.system),r.edition?safe(r.edition):'版未確認'].join(' ');
+const byline=r=>[r.author,r.circle].filter(Boolean).map(safe).join(' ｜ ')||'作者・サークル未確認';
+const loss=r=>[safe(r.loss),r.lossCondition].filter(Boolean).join(' · ');
+const link=r=>`[${r.saleUrl?'公式販売ページ':'公式出典'}](${r.sourceUrl})`;
+const duration=r=>['voice','text','other'].flatMap(mode=>{
+  const label=time(r,mode);
+  return label===unconfirmed?[]:[({voice:'ボイス ',text:'テキスト ',other:'方式未確認 '})[mode]+label];
+}).join('・')||'時間未確認';
+const checked=(r,now)=>`確認 ${dateLabel(r.checkedAt)}${now-r.checkedAt>=staleAfter?' · **7日以上前**':''}`;
+function overview(r,now){
+  return [byline(r),`**${system(r)} / ${people(r)} / ${safe(r.format)}**`,duration(r),'',
+    safe(r.summary),'',`✦ 推奨技能 ｜ ${safe(r.recommended)}`,`✦ 舞台 ｜ ${safe(r.setting)}`,
+    `✦ 価格 ｜ ${price(r)}`,`✦ ロスト率 ｜ ${loss(r)}`,
+    ...(r.favorites!==null?[`✦ BOOTHお気に入り ｜ ${amount(r.favorites)}件`]:[]),
+    '',`${link(r)}　${checked(r,now)}`].join('\n');
+}
+function details(r,now){
+  return [byline(r),`${system(r)} / ${people(r)}`,'',
+    `**想定時間**　ボイス ${time(r,'voice')} ｜ テキスト ${time(r,'text')}`,
+    ...(time(r,'other')!==unconfirmed?[`方式未確認の記載　${time(r,'other')}`]:[]),
+    `**舞台・形式**　${safe(r.setting)} ｜ ${safe(r.format)}`,
+    `**ジャンル・テーマ**　${safe(r.genre)} ｜ ${safe(r.theme)}`,'',
+    `**HO**　${yesNo(r.ho)} ｜ 秘匿HO ${yesNo(r.secretHo)}`,
+    `**探索者**　新規 ${safe(r.newPC)} ｜ 継続 ${safe(r.ongoingPC)}`,
+    `**難易度**　${safe(r.difficulty)} ｜ ロスト率 ${loss(r)}`,'',
+    `✦ 必須 ｜ ${safe(r.required)}`,`✦ 推奨 ｜ ${safe(r.recommended)}`,`✦ 準推奨 ｜ ${safe(r.optional)}`,'',
+    `**${price(r)}**　SPLL ${safe(r.spll)}`,
+    `出典　${link(r)} ｜ ${checked(r,now)}`,
+    ...(r.referenceUrl?[`[補足リンク](${r.referenceUrl}) · 公式条件の判定には使用していません。`]:[]),
+    '未確認の条件は購入前に公式ページをご確認ください。'].join('\n');
+}
+function compare(r,now){
+  return payload(safe(r.title),[
+    `**${people(r)} ｜ ${price(r)}**　${system(r)}`,duration(r),
+    `${safe(r.setting)} · ${safe(r.format)} · ${safe(r.genre)}`,
+    `ロスト ${loss(r)} ｜ 秘匿HO ${yesNo(r.secretHo)}`,
+    `新規 ${safe(r.newPC)} ｜ 継続 ${safe(r.ongoingPC)}`,
+    `${link(r)}　${checked(r,now)}`,
+  ].join('\n')).embeds[0];
+}
+const question=f=>f.budget!==undefined?'予算の上限はいくらまで広げられますか？':
+  f.maxMinutes?'何時間までなら遊べそうですか？':f.players?'人数は何人まで変更できますか？':'何人で遊ぶ予定ですか？';
+const isShelf=s=>s.tab==='saved';
+export const currentRows=s=>isShelf(s)?s.saved:s.result?.rows??[];
+export function searchScreen(s,now,notice=''){
+  const rows=currentRows(s),f=s.result?.filters??{},label=filterLabel(f);
+  const more=action(s,'more','条件を追加',s.tab==='results'&&!rows.length),search=action(s,'new','条件を入力',true),local=action(s,'local','DBのみ');
+  const saved=action(s,'saved',`保存候補 · ${s.saved.length}`),back=action(s,'home','検索へ');
+  const noticeText=[notice,s.tab==='results'&&!notice?s.result.note:''].filter(Boolean).join('\n');
+  const header=noticeText?noticeText+'\n\n':'';
+  if(s.tab==='home'){
+    return page('シナリオ検索',header+[
+      '**遊びたい条件を、いつもの言葉で。**',
+      '「2人で、現代日本のCoCがいい」 → 「秘匿HOあり、無料で」',
+      '',...(s.result?[`前回の条件　**${label}**`,'この場所でのあなたの条件だけを20分間覚えます。','']:[]),
+      s.online?'まずDBを検索します。通常検索では抽出した条件・候補をOpenAIで比較し、不足・期限切れ・最新指定のときにWebを調べます。':'登録済みの作品を検索できます。Web調査は現在お休み中です。',
+      '「DBのみ」は外部送信なし。個人情報や秘匿内容は入力しないでください。',
+    ].join('\n'),[
+      row(search,local),...(s.result?[row(more,action(s,'resume','前回の結果'))]:[]),
+      row(saved,menuHomeButton()),
+    ]);
+  }
+  if(!rows.length){
+    if(isShelf(s))return page('保存候補',header+'まだ候補がありません。気になる作品の「候補に保存」を押すと、ここに残せます。',[row(back,menuHomeButton())]);
+    return page('条件に一致する作品は見つかりませんでした',header+`**${label}**\n未確認の項目は一致に含めていません。\n\n${question(f)}\n「予算は不問」「時間指定なし」のように変更できます。`,
+      [row(more,local),row(back,saved)]);
+  }
+  const r=rows[s.index],pinned=s.saved.some(item=>item.sourceUrl===r.sourceUrl);
+  if(s.view==='compare')return {...page('比較','候補を比較',[row(action(s,'list','作品に戻る'),back)]),
+    embeds:s.compare.map(n=>compare(rows[n],now))};
+  const from=Math.floor(s.index/25)*25,group=rows.slice(from,from+25);
+  const options=group.map((v,i)=>({label:`${from+i+1} · ${v.title}`,value:String(from+i),description:`${people(v)} ｜ ${price(v)}`}));
+  if(s.view==='pick')return page('候補を比較','比較したい作品を2〜3件選んでください。',[
+    row(picker(s,'compare','比較する作品を選ぶ').setMinValues(2).setMaxValues(Math.min(3,group.length)).addOptions(options)),
+    row(action(s,'list','作品に戻る'),back),
+  ]);
+  const toggle=action(s,pinned?'remove':'save',pinned?'保存を解除':'候補に保存');
+  if(s.view==='detail')return page(safe(r.title),header+details(r,now),[row(action(s,'list','紹介に戻る'),toggle),row(back)]);
+  const go=picker(s,'go',group.length>1?'比較・ほかの操作':'ほかの操作').addOptions(
+    ...(group.length>1?[{label:'候補を比較',value:'pick',description:'2〜3件を並べて見る'}]:[]),
+    ...(isShelf(s)?[]:[{label:'保存候補を開く',value:'saved'}]),
+    ...(isShelf(s)&&s.result?[{label:'前回の検索結果',value:'resume'}]:[]),
+    {label:'条件を入れ直す・DBのみ',value:'home'},
+  );
+  const components=[
+    row(action(s,'detail','詳しい情報',true),toggle),
+    row(action(s,'similar','類似作品を探す'),isShelf(s)?back:more),
+    ...(group.length>1?[row(picker(s,'jump',`作品を選ぶ · ${s.index+1}/${rows.length}`).addOptions(options))]:[]),
+    ...(rows.length>25?[row(action(s,'page',from?'前の25件':'次の25件'))]:[]),row(go),
+  ];
+  const subline=isShelf(s)?'保存候補':`${s.result.local?'DBのみ':s.result.source}${s.result.similar?' · 類似作品':''} ｜ ${label}`;
+  const m=page(safe(r.title),header+overview(r,now),components);
+  m.embeds[0].setAuthor({name:`${s.index+1} / ${rows.length}　${subline}`.slice(0,250)});
+  return m;
+}
+export const progressScreen=()=>page('シナリオを検索中','登録済みの条件と公開情報を確認しています。',[]);
+export const errorScreen=()=>page('検索を続けられませんでした','閲覧権限や操作の期限をご確認のうえ、メニューからシナリオ検索を開き直してください。',[row(menuHomeButton())],{state:'warning'});
+const usd=n=>n>0&&n<1000?'$0.000001未満':`$${(n/dollar).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6})}`;
+export function scenarioUsage(s){
+  const {limits:c}=s;
+  const state=!s.online?'DBのみ':s.blockedUntil?`外部調査休止 · ${dateLabel(s.blockedUntil)} 以降に再試行可`:
+    s.remaining<reservation('web',c)?'新規Web調査の予算不足':'利用可';
+  return {...themed('admin').payload('シナリオ検索 / 使用量',[
+    `**${state}**　同時実行 ${s.active}/${c.concurrent}`,'',
+    `**Bot全体**　${dateLabel(s.from)} から`,
+    `利用額の目安 ${usd(s.cost)} ｜ 予約・不明 ${usd(s.held)}`,
+    `残り **${usd(s.remaining)}** / ${usd(s.cap)}`,
+    `月の更新 ${dateLabel(s.until)} ｜ 1調査の予約額 ${usd(reservation('web',c))}`,'',
+    `API ${s.requests}回 · Web調査 ${s.web} / DB比較 ${s.ranks} / 制限案内 ${s.notices}`,
+    `課金対象の検索 ${s.searches}回 · 使用量未確認 ${s.unknown}件`,
+    `入力 ${amount(s.input)}（再利用 ${amount(s.cache)}・書込 ${amount(s.writes)}）`,
+    `出力 ${amount(s.output)}（推論 ${amount(s.reasoning)}）`,'',
+    `**今日のWeb調査**　このサーバー ${s.guildWeb}/${c.guildWebDaily} · あなた ${s.userWeb}/${c.userWebDaily}`,
+    `日本時間0時にリセット。あなたの検索は直近1分 ${s.minute}/${c.perMinute}件。`,
+    `1調査につき最大${c.maxWebCalls}回。料金は標準単価での推計です。`,
+  ].join('\n'),{components:[row(adminFeatureButton('open-scenarios').setLabel('使用量を更新'),adminSectionButton('schedule'))]}),attachments:[]};
+}

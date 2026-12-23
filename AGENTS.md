@@ -5,10 +5,10 @@
 
 ## プロジェクト概要
 
-- メイン（`GUILD_ID`）＋登録済みサブ1件に対応するBot「astral-voice-lobby」。現行 v8.8.0。
-- 主な機能：VC入室読み上げ（VOICEVOX Core）、バックアップ読み上げ、予定表・カレンダー画像・ICS、伝助（日程調整）、TRPG卓・キャラシパネル、ゲーム・チップ台帳、チャットダイス、画像工房、管理画面（更新・再起動・診断・脆弱性診断）。
+- メイン（`GUILD_ID`）＋登録済みサブ1件に対応するBot「astral-voice-lobby」。現行 v8.9.0。
+- 主な機能：VC入室読み上げ（VOICEVOX Core）、バックアップ読み上げ、予定表・カレンダー画像・ICS、伝助（日程調整）、TRPG卓・キャラシパネル・シナリオ検索、ゲーム・チップ台帳、チャットダイス、画像工房、管理画面（更新・再起動・診断・脆弱性診断）。
 - コマンドは `/menu`（利用者）と `/admin`（管理者）の2つだけ。新しいスラッシュコマンドは増やさず、既存メニューに統合する方針。
-- 外部DBなし。保存は `data/*.json`。本番ホストは Quaxly。mainへのpushだけでは本番は更新されず、管理者が `/admin → バージョン管理` から手動適用する。
+- 外部DBなし。保存は `data/*.json` とシナリオ検索用 `data/scenarios.sqlite`（node:sqlite）。本番ホストは Quaxly。mainへのpushだけでは本番は更新されず、管理者が `/admin → バージョン管理` から手動適用する。
 
 ## セットアップと検証（変更後は必ず実行）
 
@@ -56,14 +56,15 @@ npm audit         # 公開済みの依存パッケージ勧告を確認
 | 予定表・カレンダー | `src/schedule-*.js`、`src/calendar-image.js`、`src/shared-schedule-ui.js` |
 | 伝助 | `src/densuke*.js`（HTML解析は Worker に隔離） |
 | TRPG | `src/trpg-*.js`、`src/iachara.js` |
+| シナリオ検索 | `src/scenario-*.js`。本人・サーバー・場所を確認し、公開作品・保存候補をサーバーごとに分離。費用の予約は全体で共通。[使い方・課金なしの検証](docs/SCENARIO_SEARCH.md) |
 | ゲーム・チップ | `src/blackjack*.js`、`src/casino*.js`、`src/baccarat.js`、`src/four*.js`、`src/rps*.js`、`src/game-*.js`、`src/chip-*.js` |
 | 画像工房 | `src/image-workshop-*.js`、`scripts/image-workshop-worker.js`（sharpは専用プロセス内だけで使用） |
 | チャットダイス | `src/chat-dice.js`、`src/dice-activity.js`、`src/beatapi-dice.js`、`src/dice-request.js`、`src/dice-expression.js`、`src/dice-evaluate.js`、`src/dice-expression-ui.js`、`src/roll-route.js`、`src/roll-ui.js` |
 | 更新・再起動 | `scripts/manual-update.js`、`scripts/auto-update.js`、`scripts/manual-restart.js`、`src/update-*.js`、`src/restart-ui.js`、`src/maintenance.js`、`src/runtime-env*.js` |
 
-メインの保存先は既存の `data/*.json`、サブの設定/台帳は `data/guilds/<ID>/*.json`。予定表だけはメインの `data/schedules.json` を単一キューで共有し、投稿のguildIdで公開範囲を分離する。旧サブのschedules.jsonは上書き/自動マージしない。連携/対応表/処理記録は `data/server-network.json`。予定データ以外のBot内データをサーバー間で共有しない。サブで予定表を共有する操作と全体設定にはメイン側の管理者も必要。未知のサーバーは動作させない。
+メインの保存先は既存の `data/*.json`、サブの設定/台帳は `data/guilds/<ID>/*.json`。予定表だけはメインの `data/schedules.json` を単一キューで共有し、投稿のguildIdで公開範囲を分離する。旧サブのschedules.jsonは上書き/自動マージしない。連携/対応表/処理記録は `data/server-network.json`。検索の利用者単位の上限とBot全体のAPI予算・処理枠は共通。検索結果と保存候補などほかのデータはサーバー間で共有しない。サブで予定表を共有する操作と全体設定にはメイン側の管理者も必要。未知のサーバーは動作させない。
 
-保存データ：`data/settings.json`、`data/personal-readings.json`、`data/shortcuts.json`、`data/trpg.json`、`data/schedules.json`、`data/game-wallets.json`。
+保存データ：`data/settings.json`、`data/personal-readings.json`、`data/shortcuts.json`、`data/trpg.json`、`data/schedules.json`、`data/game-wallets.json`、`data/scenarios.sqlite`、任意で `data/scenario-search.json`。
 
 ## ドキュメントの役割
 
