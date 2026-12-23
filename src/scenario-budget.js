@@ -31,7 +31,7 @@ export function billingPeriod(now,billingDay){
   return {today,tomorrow:today+day,from:start(month),until:start(month+1)};
 }
 export const models={terra:'gpt-6.1-terra',luna:'gpt-6-luna'};
-export const outputCaps={web:6000,rank:1024,luna:64};
+export const outputCaps={web:6000,rank:1024,dialogue:1200,luna:64};
 export const dollar=1000000000;
 const searchFee=10000000;
 // Standard USD in billionths per token, checked 2026-12-23.
@@ -93,7 +93,7 @@ export class ScenarioBudget{
     const usage=db.prepare(`SELECT count(*) AS requests,coalesce(sum(cost),0) AS cost,coalesce(sum(held),0) AS held,
       coalesce(sum(input),0) AS input,coalesce(sum(cache),0) AS cache,coalesce(sum(write30+write12),0) AS writes,
       coalesce(sum(output),0) AS output,coalesce(sum(reason),0) AS reasoning,coalesce(sum(searches),0) AS searches,
-      coalesce(sum(kind='web'),0) AS web,coalesce(sum(kind='rank'),0) AS ranks,coalesce(sum(kind='luna'),0) AS notices,
+      coalesce(sum(kind='web'),0) AS web,coalesce(sum(kind='rank'),0) AS ranks,coalesce(sum(kind='dialogue'),0) AS turns,coalesce(sum(kind='luna'),0) AS notices,
       coalesce(sum(state='unknown'),0) AS unknown FROM usage WHERE at>=? AND at<?`).get(period.from,period.until);
     const daily=owner=>db.prepare('SELECT n FROM daily WHERE owner=? AND day=?').get(owner,period.today)?.n??0;
     const until=db.prepare('SELECT until FROM circuit WHERE id=1').get()?.until??0;

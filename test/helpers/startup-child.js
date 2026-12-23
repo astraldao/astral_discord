@@ -2,7 +2,7 @@
 import {Client,ChannelType,Collection} from 'discord.js';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {ScheduleStore} from '../../src/schedule-store.js';
-import {A,B,D,G,M,S,T,U,fakeGuild} from './server-network-fixture.js';
+import {A,B,D,G,M,S,T,U,R,fakeGuild,sourceThread,sourceMessage} from './server-network-fixture.js';
 
 const scheduled=new ScheduleStore('data/schedules.json');
 await mkdir('data',{recursive:true});
@@ -23,6 +23,15 @@ main.channels.cache.set(A,{id:A,guildId:G,type:ChannelType.GuildVoice,messages:{
 main.channels.cache.set(D,{id:D,type:ChannelType.GuildText,guildId:G,isTextBased:()=>true,permissionsFor:()=>({has:()=>true}),messages:{
  async fetch(){return {id:T,author:{id:B},channelId:D,components:[{components:[{customId:`schedule:panel:${post}`}]}],async edit(){send('editing-calendar');}};}
 }});
+const consult=sourceThread(main,R,D);
+Object.assign(consult,{type:ChannelType.PrivateThread,ownerId:B,invitable:false,sendTyping:async()=>{},
+  members:{add:async id=>{if(id!==U)throw new Error();},fetch:async()=>({id:U})},
+  onSend:async sent=>{process.send({type:sent.reply?'chat-result':'chat-welcome',title:sent.embeds[0].toJSON().title});},
+});
+main.channels.cache.get(D).threads={create:async options=>{
+  if(options.type!==ChannelType.PrivateThread||options.invitable!==false)throw new Error();
+  consult.name=options.name;return consult;
+}};
 let client;
 Client.prototype.login=async function(){
   client=this;
@@ -38,11 +47,12 @@ Client.prototype.login=async function(){
 };
 process.on('message',m=>{
   if(m.type==='resolve'){edit.resolve();sub.resolve();}
+  if(m.type==='dialogue')client.emit('messageCreate',sourceMessage(consult,M,m.text));
   if(m.type==='scenario'){
     const {action,customId}=m;
     client.emit('interactionCreate',{
-      guildId:G,channelId:D,user:{id:U},commandName:'menu',customId,isChatInputCommand:()=>action==='menu',
-      isModalSubmit:()=>action==='submit',isButton:()=>action==='local',isAnySelectMenu:()=>false,isStringSelectMenu:()=>false,
+      guildId:G,channelId:D,user:{id:U},commandName:'menu',customId,isChatInputCommand:()=>action==='menu'||action==='again',
+      isModalSubmit:()=>action==='submit',isButton:()=>action==='local'||action==='talklocal',isAnySelectMenu:()=>false,isStringSelectMenu:()=>false,
       options:{getString:()=> 'scenario'},fields:{getTextInputValue:()=> '3PL シティ'},
       message:customId?{flags:{has:()=>true}}:undefined,
       async deferReply(){this.deferred=true;},async deferUpdate(){this.deferred=true;},
@@ -51,7 +61,7 @@ process.on('message',m=>{
         const title=payload.embeds[0].toJSON().title;
         if(title.includes('検索中'))return;
         const controls=payload.components.flatMap(c=>c.toJSON().components);
-        process.send({type:'screen-'+action,title,id:controls.find(c=>c.custom_id.endsWith(':local'))?.custom_id});
+        process.send({type:'screen-'+action,title,id:controls.find(c=>c.custom_id.endsWith(action==='again'?':talklocal':':local'))?.custom_id});
       },
     });
   }

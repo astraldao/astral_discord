@@ -5,7 +5,7 @@
 
 ## プロジェクト概要
 
-- メイン（`GUILD_ID`）＋登録済みサブ1件に対応するBot「astral-voice-lobby」。現行 v8.9.0。
+- メイン（`GUILD_ID`）＋登録済みサブ1件に対応するBot「astral-voice-lobby」。現行 v8.10.0。
 - 主な機能：VC入室読み上げ（VOICEVOX Core）、バックアップ読み上げ、予定表・カレンダー画像・ICS、伝助（日程調整）、TRPG卓・キャラシパネル・シナリオ検索、ゲーム・チップ台帳、チャットダイス、画像工房、管理画面（更新・再起動・診断・脆弱性診断）。
 - コマンドは `/menu`（利用者）と `/admin`（管理者）の2つだけ。新しいスラッシュコマンドは増やさず、既存メニューに統合する方針。
 - 外部DBなし。保存は `data/*.json` とシナリオ検索用 `data/scenarios.sqlite`（node:sqlite）。本番ホストは Quaxly。mainへのpushだけでは本番は更新されず、管理者が `/admin → バージョン管理` から手動適用する。
@@ -56,7 +56,7 @@ npm audit         # 公開済みの依存パッケージ勧告を確認
 | 予定表・カレンダー | `src/schedule-*.js`、`src/calendar-image.js`、`src/shared-schedule-ui.js` |
 | 伝助 | `src/densuke*.js`（HTML解析は Worker に隔離） |
 | TRPG | `src/trpg-*.js`、`src/iachara.js` |
-| シナリオ検索 | `src/scenario-*.js`。本人・サーバー・場所を確認し、公開作品・保存候補をサーバーごとに分離。費用の予約は全体で共通。[使い方・課金なしの検証](docs/SCENARIO_SEARCH.md) |
+| シナリオ検索 | `src/scenario-*.js`。相談用にBotが作った非公開スレッドに限り、開始者のメッセージで対話。本人・サーバー・場所を確認し、公開作品・保存候補をサーバーごとに分離。費用の予約は全体で共通。[使い方・課金なしの検証](docs/SCENARIO_SEARCH.md) |
 | ゲーム・チップ | `src/blackjack*.js`、`src/casino*.js`、`src/baccarat.js`、`src/four*.js`、`src/rps*.js`、`src/game-*.js`、`src/chip-*.js` |
 | 画像工房 | `src/image-workshop-*.js`、`scripts/image-workshop-worker.js`（sharpは専用プロセス内だけで使用） |
 | チャットダイス | `src/chat-dice.js`、`src/dice-activity.js`、`src/beatapi-dice.js`、`src/dice-request.js`、`src/dice-expression.js`、`src/dice-evaluate.js`、`src/dice-expression-ui.js`、`src/roll-route.js`、`src/roll-ui.js` |

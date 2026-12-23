@@ -17,7 +17,7 @@ export const adminGuides={
   'open-security':{prepare:'既知の依存パッケージの勧告を確認します。サーバー全体の侵入試験ではありません。',steps:'診断を開始 → 本番/開発などで絞り込み → 詳細・JSONを確認します。',effect:'操作時だけ公開パッケージ情報を照会します。自動修正や自動更新は行いません。',recovery:'取得失敗は診断結果と区別します。修正版の適用はバージョン管理から手動で行います。',doc:'SECURITY_SCAN.md'},
   'open-chips':{prepare:'対象の人と理由を確認します。進行中のブラックジャックの終了後に調整します。',steps:'人を選ぶ → 残高・履歴を確認 → 追加/減額/指定 → 枚数と理由 → 確認して保存します。',effect:'確定すると残高と調整履歴へ反映します。譲渡は /menu のチップ画面から行えます。',recovery:'履歴の取得時刻を確認し、最新の内容が必要なら更新してください。',doc:'COMMANDS.md'},
   'nav-overview':{prepare:'現在のVC・音声・辞書・ダイス設定を確認できます。',steps:'設定値を確認します。チャットダイスのON/OFFもこの画面で変更できます。',effect:'通常の設定は再起動不要です。ダイスの通常投稿対応にはDiscord側のIntent設定も必要です。',recovery:'ONなのに反応しないときは @Bot 1D100 を試し、動作診断で読取範囲を確認してください。',doc:'DICE.md'},
-  'open-runtime':{prepare:'起動時に読む設定だけを扱います。トークンは表示・編集しません。',steps:'値を選ぶ → 変更後の値を確認 → 保存 → 必要ならBotを再起動します。',effect:'保存後も再起動前なら「起動時に戻す」で今回の起動後の変更を取り消せます。',recovery:'再起動に失敗した場合は直前の起動設定への復旧を試みます。',doc:'RESTART.md'},
+  'open-runtime':{prepare:'読み上げの設定とOpenAIの設定状態を確認できます。トークンは表示・編集しません。',steps:'値を選ぶ → 変更後の値を確認 → 保存 → 必要ならBotを再起動します。',effect:'保存後も再起動前なら「起動時に戻す」で今回の起動後の変更を取り消せます。',recovery:'再起動に失敗した場合は直前の起動設定への復旧を試みます。',doc:'RESTART.md'},
   'open-restart':{prepare:'読み上げ・VC移動・ゲームを終了してください。',steps:'稼働中と次回の起動設定を確認 → 再起動を確認 → 再起動します。',effect:'現在の版で再接続し、保存済みの起動設定を反映します。新しい版の取得はしません。',recovery:'進行中の処理があれば見送ります。終了後にもう一度確認し、完了後は /admin を開き直してください。',doc:'RESTART.md'},
 };
 export const adminGuideFor=action=>adminDestinations.some(d=>d.action===action)&&Object.hasOwn(adminGuides,action)?adminGuides[action]:null;

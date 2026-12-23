@@ -64,13 +64,13 @@ client.once('clientReady',async()=>{try{
 client.on('interactionCreate',i=>{void startup.interact(i).catch(()=>console.warn('操作の受け付けを確認してください。'));});
 const route=(id,method,...args)=>runtimes.get(id)?.[method](...args);
 const safely=promise=>{void Promise.resolve(promise).catch(()=>{});};
-client.on('messageCreate',m=>{if(ready()){route(m.guildId,'message',m);safely(network.mirror.message(m));}});
+client.on('messageCreate',m=>{if(ready()&&!route(m.guildId,'message',m))safely(network.mirror.message(m));});
 client.on('messageUpdate',(_before,after)=>{if(ready())safely(network.mirror.message(after));});
 client.on('messageDelete',m=>{if(ready())safely(network.mirror.remove(m));});
 client.on('messageDeleteBulk',messages=>{if(ready())safely(network.mirror.removeBulk(messages));});
 client.on('threadCreate',t=>{if(ready())safely(network.mirror.thread(t));});
-client.on('threadUpdate',(_before,t)=>{if(ready())safely(network.mirror.thread(t));});
-client.on('threadDelete',t=>{if(ready())safely(network.mirror.thread(t,true));});
+client.on('threadUpdate',(_before,t)=>{if(t.archived||t.locked)route(t.guildId,'threadClosed',t.id);if(ready())safely(network.mirror.thread(t));});
+client.on('threadDelete',t=>{route(t.guildId,'threadClosed',t.id);if(ready())safely(network.mirror.thread(t,true));});
 client.on('channelUpdate',(_before,c)=>route(c.guildId,'revalidate',{channel:c}));
 client.on('channelDelete',c=>{route(c.guildId,'channelDelete',c);if(ready())safely(network.mirror.channelDelete(c));});
 client.on('guildMemberUpdate',(_before,m)=>route(m.guild.id,'revalidate',{member:m}));
@@ -84,5 +84,5 @@ if(env.ASTRAL_SUPERVISED==='1'&&process.connected){const lifecycle=createUpdateL
  process.on('message',m=>{if(m?.type==='update-presence'){resourcePresence.setUpdating(m.updating);resourcePresence.setRestarting(!!m.restarting);return;}if(m?.type==='activate')startup.activate();else void lifecycle(m);});}
 for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{freeze();const force=setTimeout(()=>process.exit(0),12000);force.unref();void(async()=>{while(resourcePresence.activeCount>0)await delay(50);await drain();process.exit(0);})().catch(()=>process.exit(1));});
 const fullDiceContent=await configureDiceContent(client,()=>new REST({timeout:3000,retries:0}).setToken(env.DISCORD_TOKEN).get(Routes.oauth2CurrentApplication()));
-if(!fullDiceContent)console.info('通常投稿のダイス返信・スレッド同期にはMessage Content Intentを有効化して再起動してください。');
+if(!fullDiceContent)console.info('通常投稿のダイス返信・スレッド同期・メンション不要のシナリオ相談にはMessage Content Intentを有効化して再起動してください。');
 client.login(env.DISCORD_TOKEN).catch(e=>{console.error('ログイン:',e.code??e.name);process.exitCode=1;});

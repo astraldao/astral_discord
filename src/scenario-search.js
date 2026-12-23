@@ -1,3 +1,4 @@
+import {planTurn,dialogueQuery,interpretTurn,modelContext,chooseTurn,nextQuestion} from './scenario-dialogue.js';
 import {ScenarioStore,authorizeScope} from './scenario-store.js';
 import {ScenarioBudget,readScenarioLimits} from './scenario-budget.js';
 import {createScenarioAPI} from './scenario-openai.js';
@@ -55,6 +56,10 @@ export function createScenarioSearch({path,config,apiKey,privateStrings,fetcher,
     if(limit)return {note:await notice(ctx,limit,authorize,local),blocked:true};
     const query=similar?similarQuery(similar,previous):parseScenarioQuery(value,previous);
     if(!query)return {note:stock.scope,blocked:true};
+    return lookup(ctx,query,local,authorize);
+  }
+  async function lookup(ctx,query,local,authorize){
+    const {guild}=ctx;
     // The local result is also the fallback, even on a failed refresh.
     let rows=store.find(guild,query),note='',source='DB';
     const web=query.latest||rows.length<limits.minimumResults||rows.some(r=>now()-r.checkedAt>=staleAfter);
@@ -85,15 +90,61 @@ export function createScenarioSearch({path,config,apiKey,privateStrings,fetcher,
     if(query.buzz)note+=' 最近の話題性を裏付ける時系列データはありません。話題順には並べていません。';
     if(query.filters.popular)note+=' 公開お気に入り数を確認できた作品だけを比較します。最近の話題順ではありません。';
     await verify(authorize);
-    return {filters:query.filters,rows,local,note:note.trim(),source,similar:!!similar};
+    return {filters:query.filters,rows,local,note:note.trim(),source,similar:!!query.similar};
+  }
+  async function save(ctx,record,enabled,authorize){
+    scope(ctx);await verify(authorize);
+    return store.save(ctx.guild,ctx.user,record.sourceUrl,enabled,now());
+  }
+  async function turn(ctx,value,state,local,authorize){
+    scope(ctx);await verify(authorize);
+    let plan=planTurn(value,state,api.enabled&&!local);
+    const message=(kind,more={})=>({kind,state,...more});
+    const limited=async limit=>message('notice',{note:await notice(ctx,limit,authorize,local)});
+    if(['search','interpret','similar','other','skip'].includes(plan.action)){
+      const limit=budget.admit(ctx.guild,ctx.user,now());
+      if(limit)return limited(limit);
+    }
+    if(plan.action==='interpret'){
+      if(active>=limits.concurrent)return limited({reason:'busy'});
+      active++;
+      let response;
+      try{response=await api.request('dialogue',ctx,modelContext(plan,state),authorize);}
+      finally{active--;}
+      if(response.reason)return limited(response);
+      await verify(authorize);
+      plan=interpretTurn(plan,state,response.answer);
+    }
+    const {action}=plan;
+    if(action==='decline')return message('notice',{note:stock.scope});
+    if(['help','shelf','end'].includes(action))return message(action);
+    if(action==='reset'||action==='ask'){
+      const asking=plan.question??'players';
+      return message('question',{state:{...(action==='reset'?{}:state),asking}});
+    }
+    if(action==='back')return state.previous?message('results',{state:{current:state.previous,previous:state.current}}):message('notice',{note:'まだ前の検索はありません。'});
+    if(action==='list')return state.current?message('results'):message('question');
+    if(['search','similar','other','skip'].includes(action)){
+      const query=dialogueQuery(plan,state);
+      if(!query)return message('number');
+      const result=await lookup(ctx,query,local,authorize);
+      const current={...result,index:0,taste:query.taste,exclude:query.exclude};
+      return message('results',{state:{current,previous:plan.clear?null:state.current,asking:nextQuestion(query,result.rows,plan.skipSlot)}});
+    }
+    const choice=chooseTurn(plan,state);
+    if(!choice)return message('number');
+    if(action==='compare')return message('compare',{rows:choice.picks});
+    const {base,selected,index}=choice;
+    if(action==='save'||action==='remove'){
+      const done=await save(ctx,selected,action==='save',authorize);
+      return message('notice',{note:!done?'保存は50作品までです。':action==='save'?'この作品をあなたの候補に保存しました。':'この作品の保存を解除しました。'});
+    }
+    const next={...state,current:{...base,index},previous:base===state.current?state.previous:state.current,asking:null};
+    return message(action==='details'?'details':'focus',{state:next,recommend:action==='recommend',facet:plan.facet});
   }
   return {
-    search,get online(){return api.enabled;},get busy(){return active>0;},
+    search,turn,save,get online(){return api.enabled;},get busy(){return active>0;},
     list(ctx){scope(ctx);return store.list(ctx.guild,ctx.user);},
-    async save(ctx,record,enabled,authorize){
-      scope(ctx);await verify(authorize);
-      return store.save(ctx.guild,ctx.user,record.sourceUrl,enabled,now());
-    },
     stats(ctx){scope(ctx);return {...budget.stats(ctx.guild,ctx.user,now()),limits,active,online:api.enabled};},
     close(){store.close();},
   };

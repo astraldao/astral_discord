@@ -141,3 +141,15 @@ test('a queued request snapshots input and a failure to display success cannot r
   assert.equal(f.s.stage,null);assert.deepEqual(f.store.snapshot().values,{[tts]:'1',[threads]:'4'});
   await f.c.handle(i(send.customId));assert.equal(displays,2);assert.deepEqual(f.store.snapshot().values,{[tts]:'1',[threads]:'4'});
 });
+
+test('the admin ENV view only reports effective OpenAI availability, not credentials or messages',async t=>{
+  let configured=false;
+  const f=await panel(t,{scenarioApi:()=>({configured,online:configured,content:configured,secret:'PRIVATE_FROM_ENV'})});
+  assert.match(all(f.open.result),/未設定.*DBで対話/);assert.match(all(f.open.result),/メンション/);
+  configured=true;
+  const result=await f.act('refresh');assert.match(all(result.result),/設定あり/);
+  assert.match(all(result.result),/OPENAI_API_KEY/);assert.match(all(result.result),/通常の投稿/);
+  assert.doesNotMatch(all(result.result)+all(f.s),/PRIVATE_FROM_ENV/);
+  await assert.rejects(f.store.save('OPENAI_API_KEY','PRIVATE_FROM_ENV','{}'));
+  assert.deepEqual(f.store.snapshot().values,{});
+});

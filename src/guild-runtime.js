@@ -251,14 +251,15 @@ function settingsChanged(stage) {
     casino=createCasinoController({guild,wallet:gameWallets,openWork:i=>chipTools.openWork(i)});
     blackjack=createBlackjackController({guild,wallet:gameWallets,openWallet:i=>chipAccount.openSelf(i),openTransfer:i=>chipTools.openTransfer(i),openCasual:i=>rps.open(i),openFour:i=>four.open(i),openWork:i=>chipTools.openWork(i),openCasino:(i,kind)=>casino.open(i,kind),casinoCurrent:i=>casino.current(i)});
     profile=createProfileController({store:personalReadings,guild,words:()=>settings.get().words});
-    const scenarios=createScenarioController({guild,service:scenarioSearch,adminAccess:globalAccess,active:()=>!stopping&&network.ids().includes(guild.id)});
+    const scenarios=createScenarioController({guild,client,service:scenarioSearch,adminAccess:globalAccess,active:()=>!stopping&&network.ids().includes(guild.id)});
     mainMenu=createMainMenu({guild,shortcuts,capabilities:i=>{
       const job=pending.get(i.user.id),reading=backupReader.state;
       return {entryPending:!!job&&!job.abort.signal.aborted,entryAhead:job?.ahead,gameActive:blackjack.current(i)?.game?.phase==='playing',readingWaiting:reading?.owner===i.user.id?reading.queue.length:undefined,readingOwned:reading?.owner===i.user.id,readingPaused:reading?.owner===i.user.id&&reading.paused,readingEnabled:backupEnabled,diceEnabled:settings.chatDiceEnabled,diceFullContent:client.options.intents.has(GatewayIntentBits.MessageContent)};
     },openVc:i=>choose(i),openRead:(i,action)=>backupReader.handle(i,action),openGame:i=>blackjack.lobby(i),openProfile:i=>profile.open(i),openWallet:i=>chipAccount.openSelf(i),openCalendar:i=>sharedSchedules.open(i),openWorkshop:i=>imageWorkshop.open(i),openScenario:i=>scenarios.open(i)});
     trpg=createTrpgController({store:trpgStore,guild,active:()=>!stopping});
     restarts=createRestartController({guild,access:globalAccess,store:runtimeEnv,rpc:updateClient,supported:env.ASTRAL_RESTART_PROTOCOL==='1'&&process.connected,blocker:maintenanceBlocker});
-    runtimeSettings=createRuntimeEnvController({guild,access:globalAccess,store:runtimeEnv,active:()=>!stopping});
+    runtimeSettings=createRuntimeEnvController({guild,access:globalAccess,store:runtimeEnv,active:()=>!stopping,
+      scenarioApi:()=>({configured:!!env.OPENAI_API_KEY?.trim(),online:scenarioSearch?.online,content:client.options.intents.has(GatewayIntentBits.MessageContent)})});
     admin=createAdminController({settings,guild,shortcuts,homeStatus:()=>({
       version:botVersion,entries:pending.size,speech:backupReader.active,paused:backupReader.state?.paused,
       waiting:backupReader.state?.queue.length,voiceStopped:!backupReader.active&&!!backupReader.lastFailure,
@@ -361,9 +362,13 @@ async function interaction(interaction) {
     console.error('操作:',safeNetworkCode(error),'機能:',source);
   }finally{finishTiming();finishActivity();}
 }
-function message(message){if(ready&&!stopping&&message.guildId===guild.id){backupReader?.onMessage(message);void chatDice?.onMessage(message);}}
+function message(message){
+  if(!ready||stopping||message.guildId!==guild.id)return;
+  if(scenarios.threads.message(message))return true;
+  backupReader?.onMessage(message);void chatDice?.onMessage(message);
+}
 function revalidate(change){void backupReader?.revalidate(change);}
-function channelDelete(channel){void backupReader?.onChannelDelete(channel);}
+function channelDelete(channel){scenarios.threads.drop(channel.id);void backupReader?.onChannelDelete(channel);}
 function voice(before,after) {
   void backupReader?.onVoiceChange(before,after);
   if (!ready || stopping || after.guild.id !== guild.id || after.member?.user.bot || before.channelId === after.channelId) return;
@@ -391,11 +396,11 @@ function voice(before,after) {
 
 return {
  guild,settings,refresh:panels.refresh,
- interaction,message,revalidate,channelDelete,voice,
+ interaction,message,revalidate,channelDelete,voice,threadClosed:scenarios.threads.drop,
  activate(){if(!stopping){ready=true;panels.activate();}},
  readingActive:()=>!!backupReader?.active,
  voiceBusy:()=>!!backupReader?.active||pending.size>0||queue.size>0,
- busy:()=>scenarioSearch?.busy===true||updateBusy({pending:pending.size+finalEdits.size,accounts:gameWallets.accounts.values(),sessions:[blackjack?.sessions,rps?.sessions,four?.sessions,chipTools?.work]})||!!backupReader?.active||scheduleHub?.busy===true,
+ busy:()=>scenarios.threads.busy||scenarioSearch?.busy===true||updateBusy({pending:pending.size+finalEdits.size,accounts:gameWallets.accounts.values(),sessions:[blackjack?.sessions,rps?.sessions,four?.sessions,chipTools?.work]})||!!backupReader?.active||scheduleHub?.busy===true,
  freeze(){stopping=true;ready=false;panels.stop();stopScheduleRefresh();scenarios.close();banner?.close();imageWorkshop?.close();void backupReader?.close();for(const job of pending.values())job.abort.abort();},
  async drain(){await backupReader?.close();await Promise.all([...finalEdits,shortcuts?.tail,settings.tail,personalReadings?.tail,trpgStore.tail,scheduleStore.tail,gameWallets.tail]);},
 };

@@ -53,6 +53,14 @@ export function runtimeEnvScreen(s,store,note=''){
   }
   const enabling=next.effective[tts]==='1'&&state.running[tts]!=='1';
   const disabling=next.effective[tts]==='0'&&state.running[tts]==='1';
+  if(!stage&&s.scenarioApi){
+    const api=s.scenarioApi;
+    m.embeds[0].addFields({name:'シナリオ検索 · OpenAI',value:[
+      api.configured?api.online?'**設定あり** · 接続は未テストです。':'**外部処理を停止中** · 設定と使用量を確認してください。':'**未設定** · DBで対話できます。',
+      '非公開の環境変数 OPENAI_API_KEY を変更したら、ホスト全体を再起動してください。',
+      api.content?'相談スレッドでは通常の投稿で会話できます。':'相談スレッドでは先頭にBotをメンションしてください。',
+    ].join('\n')});
+  }
   const legend='「自動」は外部設定・既定値を使います。トークンは表示・編集しません。';
   if(enabling||disabling){
     const info=enabling?runtimeVariables[0].help:'OFFでも、起動時にDiscordで本文取得の許可を確認できれば、通常投稿のダイス判定とスレッド同期は使えます。';
@@ -77,7 +85,7 @@ function stageChanges(state,changes,undo=false){
   const changed=Object.fromEntries(Object.entries(changes).filter(([key,next])=>(state.values[key]??null)!==next));
   return Object.keys(changed).length?Object.freeze({revision:state.revision,changes:Object.freeze(changed),undo}):null;
 }
-export function createRuntimeEnvController({guild,store,limit=()=>voiceThreads('4').threads,now,active=()=>true,access=async i=>{
+export function createRuntimeEnvController({guild,store,scenarioApi,limit=()=>voiceThreads('4').threads,now,active=()=>true,access=async i=>{
   const [member,channel]=await Promise.all([guild.members.fetch({user:i.user.id,force:true}),guild.channels.fetch(i.channelId,{force:true})]);
   return member.permissions.has(P.Administrator)&&!!channel?.permissionsFor(member)?.has(P.ViewChannel);
 }}){
@@ -103,6 +111,8 @@ export function createRuntimeEnvController({guild,store,limit=()=>voiceThreads('
   }
   function show(i,s,note=''){
     s.turn++;s.revision=store.snapshot().revision;
+    const api=scenarioApi?.();
+    if(api)s.scenarioApi={configured:api.configured===true,online:api.online===true,content:api.content===true};
     return i.editReply(runtimeEnvScreen(s,store,note));
   }
   return {sessions,async open(i){

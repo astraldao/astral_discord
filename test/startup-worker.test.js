@@ -48,6 +48,13 @@ test('the supervised worker accepts commands while optional work is blocked and 
   const form=await seen('form');
   worker.send({type:'scenario',action:'submit',customId:form.id});
   const result=await seen('screen-submit');assert.match(result.title,/星の神話、エンドロール/);
+  worker.send({type:'scenario',action:'again'});
+  const second=await seen('screen-again');
+  worker.send({type:'scenario',action:'talklocal',customId:second.id});
+  assert.match((await seen('chat-welcome')).title,/どんな卓/);
+  await seen('screen-talklocal');
+  worker.send({type:'dialogue',text:'2人でCoC、無料で'});
+  assert.match((await seen('chat-result')).title,/煉瓦と硝子/);
   for(const kind of ['editing-lobby','loading-sub','profile','editing-calendar'])assert.equal(events.filter(m=>m.type===kind).length,1);
   worker.send({type:'prepare-update',id:'done'});
   const end=await wait(m=>m.id==='done');

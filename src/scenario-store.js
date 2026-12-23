@@ -2,6 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {closeSync,constants,fchmodSync,fstatSync,lstatSync,mkdirSync,openSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {fold,invalidScenario,scenarioId,validateRecord} from './scenario-record.js';
+import {moodMatches,tasteScore} from './scenario-intent.js';
 import {affinity} from './scenario-query.js';
 import {starterChecked,starterRecords} from './scenario-starter.js';
 
@@ -83,6 +84,7 @@ export class ScenarioStore{
     const and=(condition,...args)=>{where.push(condition);values.push(...args);};
     // SQL identifiers below are fixed lists, never caller-selected field names.
     if(similar)and('url<>?',similar.sourceUrl);
+    for(const url of (query.exclude??[]).slice(-30))and('url<>?',url);
     for(const field of ['system','edition','setting','format','genre','theme','difficulty','keyword']){
       if(!f[field])continue;
       const key=field==='keyword'?'title':field;
@@ -125,9 +127,14 @@ export class ScenarioStore{
     const favorites="json_extract(body,'$.favorites')";
     if(f.popular)and(favorites+' IS NOT NULL');
     const order=f.popular?favorites+' DESC,':'';
-    const rows=this.db.prepare(`SELECT url,body,checked FROM scenarios WHERE ${where.join(' AND ')}
-      ORDER BY ${order}checked DESC,url LIMIT 40`).all(...values).map(unpack);
-    if(similar)rows.sort((a,b)=>affinity(b,similar)-affinity(a,similar));
+    const {taste}=query,personal=!!(taste?.like.length||taste?.avoid.length);
+    let rows=this.db.prepare(`SELECT url,body,checked FROM scenarios WHERE ${where.join(' AND ')}
+      ORDER BY ${order}checked DESC,url LIMIT ?`).all(...values,personal?150:40).map(unpack);
+    if(personal)rows=rows.filter(r=>!taste.avoid.some(tag=>moodMatches(r,tag)));
+    if((similar||personal)&&!f.popular){
+      const score=r=>affinity(r,similar)+tasteScore(r,taste)*2;
+      rows.sort((a,b)=>score(b)-score(a));
+    }
     return rows.slice(0,10);
   }
   list(guild,user){

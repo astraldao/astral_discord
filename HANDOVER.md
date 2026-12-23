@@ -1,10 +1,12 @@
 # 開発・運用の引き継ぎ
 
-2026-12-23 更新。現行はv8.9.0（`/menu` と `/admin` の2コマンド）。過去の調査・検証記録は各版の節を参照。
+2026-12-23 更新。現行はv8.10.0（`/menu` と `/admin` の2コマンド）。過去の調査・検証記録は各版の節を参照。
 この文書はコードと既存ドキュメントから確認した内容をまとめる。本番の稼働確認とは区別する。
 Codex と Claude Code で共用する。エージェント向けの作業ルール・検証手順・リリース慣例は [AGENTS.md](AGENTS.md) にまとめた（Claude Code は `CLAUDE.md` から読み込む）。
 
 ## 現在の状況（2026-12-23 引き継ぎ確認）
+
+- v8.10.0で `/menu → シナリオ検索` に非公開スレッドでの対話を追加。AI利用とDB限定を開始時に選択。OpenAIの設定状態は `/admin → ENV・起動設定` で確認可能。[使い方と必要な権限](docs/SCENARIO_SEARCH.md)
 
 - v8.9.0で `/menu → シナリオ検索` と `/admin → 予定・卓 → 検索の使用量` を追加。公開作品・個人の候補・費用をSQLiteに保存。通常会話は対象外。未設定時はDB限定。依存更新あり。更新後は一度Quaxly Restartが必要。[導入と負荷制限](docs/SCENARIO_SEARCH.md)
 
@@ -1369,3 +1371,10 @@ schedule-hubにfollowMonthを公開（close後は何もしない）。core.chang
 - `/admin → 予定・卓 → 検索の使用量` は全体管理者向け。`data/scenario-search.json` は任意。月90 USDの初期設定で同時実行分も送信前に確保。利用量不明の予約は再起動でも維持。請求額と異なる可能性や過去のDB復元による計上漏れに注意。[導入・費用・課金なしの検証](docs/SCENARIO_SEARCH.md)
 - 公開勧告への対応で `parse5` を8.1.1に更新。更新子プロセスに認証情報を渡さない。手動適用後に一度Quaxly Restartが必要。隔離環境のv8.8.0更新処理で依存導入、DB限定の検索・保存、バックアップからの復元を確認。
 - Node.js v24.22.3で構文・実行ポリシー検査と全1,923件、v25.9.0で関連252件、Pythonの音声関連26件が成功。`npm audit` の指摘0件。検索・再起動関連57件を時刻を変えて4回確認。全体の時刻別試験は同じコミットの [Code checks](https://github.com/astraldao/astral_discord/actions/workflows/check.yml) で確認できる。架空の6画面を幅320〜1180pxの9通りで確認。実際の有料API、Discordの表示・権限・接続、Quaxly上での動作は未確認。
+
+## v8.10.0 専用スレッドでのシナリオ相談
+
+- main の `391fbcd` から作業。コミット名は `feat: support conversational scenario search in private Discord threads`。既存の2コマンドとDB・依存・上限設定を維持。`/menu → シナリオ検索` で「DBで対話」か「AIで対話」を選ぶ。フォームも利用可能。[導入・会話の例](docs/SCENARIO_SEARCH.md)
+- 通常のテキストチャンネルから非公開スレッドを作成。招待した本人だけが会話を操作可能。スレッド管理者等は閲覧可能で、Discordには投稿が残る。Message Content Intentがなければ先頭にBotへのメンションが必要。20分無操作か「終了」などで受付を終了する。条件と現在・前回の候補はメモリのみ。詳細、番号指定の比較、保存、戻る、好み・苦手・条件の変更に対応。
+- AIを選んだ場合、曖昧な希望は安全性を検査した当該の投稿と抽出済みの条件などをTerraへ送信。ツールや応答用の自由記述を許さず、保存・解除は明示操作のみ。Web調査と別に費用を予約・精算。DB限定では全API不使用。`OPENAI_API_KEY` は非公開の `.env` またはホストの環境変数。`/admin → ENV・起動設定` ではキーの有無とメンションの要否だけを確認できる。キー変更時はホスト全体を再起動する。
+- Node.js v24.22.3で構文・実行ポリシー検査と全1,941件、v25.9.0で関連166件、Pythonの音声関連26件が成功。`npm audit` の指摘0件。時刻を変えた全体試験は同じコミットの [Code checks](https://github.com/astraldao/astral_discord/actions/workflows/check.yml) で確認可能。模擬の9画面を幅320〜1180pxの9通りで検証。隔離したv8.9.0からの更新で依存共有、架空のENV設定、保存候補・利用回数の維持、復元を確認。実際のOpenAI、Discordの権限・表示・通知、Quaxly上の動作は未確認。

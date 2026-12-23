@@ -1,5 +1,6 @@
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,escapeMarkdown} from 'discord.js';
 import {adminSectionButton,adminFeatureButton,menuHomeButton,themed} from './ui.js';
+import {questions,tasteLabel,moodMatches} from './scenario-intent.js';
 import {filterLabel,minuteLabel} from './scenario-query.js';
 import {staleAfter} from './scenario-search.js';
 import {dollar,reservation} from './scenario-budget.js';
@@ -77,12 +78,15 @@ export function searchScreen(s,now,notice=''){
   if(s.tab==='home'){
     return page('シナリオ検索',header+[
       '**遊びたい条件を、いつもの言葉で。**',
+      '「対話」は専用の非公開スレッドを作ります。投稿はDiscordに残り、スレッド管理者も閲覧できます。',
+      ...(s.online?['「AIで対話」では、曖昧な希望の判定にその投稿もOpenAIへ送ります。']:[]),
       '「2人で、現代日本のCoCがいい」 → 「秘匿HOあり、無料で」',
       '',...(s.result?[`前回の条件　**${label}**`,'この場所でのあなたの条件だけを20分間覚えます。','']:[]),
-      s.online?'まずDBを検索します。通常検索では抽出した条件・候補をOpenAIで比較し、不足・期限切れ・最新指定のときにWebを調べます。':'登録済みの作品を検索できます。Web調査は現在お休み中です。',
-      '「DBのみ」は外部送信なし。個人情報や秘匿内容は入力しないでください。',
+      s.online?'フォームでも希望を入力できます。通常検索はDBを先に確認し、必要なときだけOpenAIで比較・Web調査します。':'登録済みの作品を検索できます。Web調査は現在お休み中です。',
+      '「DBのみ」「DBで対話」は外部送信なし。個人情報や秘匿内容は入力しないでください。',
     ].join('\n'),[
-      row(search,local),...(s.result?[row(more,action(s,'resume','前回の結果'))]:[]),
+      row(...(s.online?[action(s,'talk','AIで対話',true)]:[]),action(s,'talklocal','DBで対話',!s.online)),
+      row(search.setStyle(ButtonStyle.Secondary),local),...(s.result?[row(more,action(s,'resume','前回の結果'))]:[]),
       row(saved,menuHomeButton()),
     ]);
   }
@@ -132,7 +136,7 @@ export function scenarioUsage(s){
     `利用額の目安 ${usd(s.cost)} ｜ 予約・不明 ${usd(s.held)}`,
     `残り **${usd(s.remaining)}** / ${usd(s.cap)}`,
     `月の更新 ${dateLabel(s.until)} ｜ 1調査の予約額 ${usd(reservation('web',c))}`,'',
-    `API ${s.requests}回 · Web調査 ${s.web} / DB比較 ${s.ranks} / 制限案内 ${s.notices}`,
+    `API ${s.requests}回 · Web調査 ${s.web} / DB比較 ${s.ranks} / 対話判定 ${s.turns??0} / 制限案内 ${s.notices}`,
     `課金対象の検索 ${s.searches}回 · 使用量未確認 ${s.unknown}件`,
     `入力 ${amount(s.input)}（再利用 ${amount(s.cache)}・書込 ${amount(s.writes)}）`,
     `出力 ${amount(s.output)}（推論 ${amount(s.reasoning)}）`,'',
@@ -140,4 +144,53 @@ export function scenarioUsage(s){
     `日本時間0時にリセット。あなたの検索は直近1分 ${s.minute}/${c.perMinute}件。`,
     `1調査につき最大${c.maxWebCalls}回。料金は標準単価での推計です。`,
   ].join('\n'),{components:[row(adminFeatureButton('open-scenarios').setLabel('使用量を更新'),adminSectionButton('schedule'))]}),attachments:[]};
+}
+
+const conversationHint='「2番を詳しく」「1と2を比較」「もっとエモい話」「戻る」などで続けられます。';
+export const threadWelcome=(local,mention)=>page('どんな卓にしましょうか？',[
+  '**'+questions.players+'**','人数が未定なら、好きな雰囲気からでも大丈夫です。',
+  '例　「2人で遊べるCoC」 → 「怖いのは苦手」 → 「2番の詳細」','',
+  local?'**DBのみ** · 外部AIは使いません。':'**AIで対話** · 曖昧な希望はその投稿と条件をOpenAIへ送ります。外部調査を伴うことがあります。',
+  mention?'本文取得が制限されています。毎回、先頭にこのBotへのメンションを付けてください。':'このスレッドにそのまま書き込んでください。',
+  '開始した方だけが操作できます。「終了」または20分無操作で受付終了。投稿はDiscordに残り、管理者も閲覧できます。個人情報や秘匿内容は書かないでください。',
+].join('\n'),[]);
+export function threadCard(turn,key,now){
+  const {kind,state}=turn,c=state.current,question=questions[state.asking]??questions.players;
+  const say=body=>({content:body,allowedMentions:{parse:[],repliedUser:false}});
+  if(kind==='question')return say(question);
+  if(kind==='help')return say(conversationHint+'\n「最初から」で条件をリセット、「終了」で相談を閉じます。');
+  if(kind==='end')return say('相談を終了しました。また遊びたいときは /menu からどうぞ。');
+  if(kind==='shelf')return say('保存した候補は /menu → シナリオ検索 →「保存候補」で、あなただけに表示します。');
+  if(kind==='notice')return say(turn.note);
+  if(kind==='number')return say(c?.rows.length?'指定した候補を選べませんでした。「一覧」で番号を確認できます。比較には別々の作品を2〜3件選んでください。':'まず、遊びたい人数や雰囲気を教えてください。');
+  if(kind==='compare'){
+    const costed=turn.rows.filter(r=>r.currency==='JPY'&&r.price!==null).sort((a,b)=>a.price-b.price);
+    const hint=costed.length===turn.rows.length&&costed[0].price<costed[1].price?
+      `価格を優先するなら「${safe(costed[0].title)}」が一番安く、${price(costed[0])}です。`:'人数、時間、秘匿HOのうち、どれを優先しますか？';
+    return {...say(hint),embeds:turn.rows.map(r=>compare(r,now))};
+  }
+  const conditions=[filterLabel(c.filters),tasteLabel(c.taste)].filter(Boolean).join('\n');
+  if(!c.rows.length)return say([c.note,'**条件に一致する作品が見つかりませんでした。**',conditions,
+    state.previous?'「戻る」で前の候補に戻れます。':'',question].filter(Boolean).join('\n'));
+  const r=c.rows[c.index],matched=c.taste.like.filter(tag=>moodMatches(r,tag));
+  const mood=matched.length?'公開情報で好みに近い点　'+matched.join('・'):c.taste.like.length?'好みに合うかは公開情報から確認できません。':'';
+  const other=c.rows.map((item,n)=>{
+    const label=Array.from(item.title);
+    return `${n===c.index?'▸':'　'} **${n+1}**　${safe(label.slice(0,26).join(''))}${label.length>26?'…':''} ｜ ${price(item)}`;
+  }).join('\n');
+  const target={key:'talk:'+key};
+  const controls=[row(action(target,'detail','詳しい情報'),action(target,'save','候補に保存')),row(action(target,'similar','類似作品を探す'))];
+  const more=kind==='details'?details(r,now):overview(r,now);
+  const answer=turn.facet&&({
+    time:'想定時間は '+duration(r),price:'本編の価格は '+price(r),players:'参加人数は '+people(r),
+    loss:'ロスト率は '+loss(r),handouts:'HOは '+yesNo(r.ho)+'、秘匿HOは '+yesNo(r.secretHo),
+    skills:'推奨技能は '+safe(r.recommended),pc:'新規は '+safe(r.newPC)+'、継続は '+safe(r.ongoingPC),
+    setting:'舞台は '+safe(r.setting),story:safe(r.summary),
+  })[turn.facet];
+  const notes=[answer,kind==='results'?c.note:'',conditions,mood,c.taste.avoid.length?'苦手な要素の記載がある候補を除きました。記載のない作品も含みます。':'',
+    kind==='results'&&c.rows.length>1?'\n'+other:'',kind==='results'?question:''].filter(Boolean);
+  const content=notes.join('\n');
+  const result=page(`${c.index+1}　${safe(r.title)}`,more,controls);
+  result.embeds[0].setAuthor({name:`${c.local?'DBのみ':c.source}　${turn.recommend?'おすすめ':kind==='details'?'詳細':'候補'}　${c.index+1}/${c.rows.length}`});
+  return {...result,...say(content.length<=2000?content:notes.filter(n=>n!==('\n'+other)).join('\n'))};
 }

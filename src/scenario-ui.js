@@ -1,3 +1,4 @@
+import {createScenarioThreads} from './scenario-threads.js';
 import {randomBytes} from 'node:crypto';
 import {ActionRowBuilder,ChannelType,MessageFlags,ModalBuilder,PermissionFlagsBits as P,TextInputBuilder,TextInputStyle} from 'discord.js';
 import {acknowledgePrivate} from './ui.js';
@@ -25,7 +26,7 @@ async function canRead(guild,ctx){
 }
 function allowed(s,action){
   if(action==='home')return true;
-  if(s.tab==='home')return ['new','local','saved'].includes(action)||!!s.result&&['more','resume'].includes(action);
+  if(s.tab==='home')return ['new','local','saved','talk','talklocal'].includes(action)||!!s.result&&['more','resume'].includes(action);
   const rows=currentRows(s);
   if(!rows.length)return s.tab==='results'&&['more','local','saved'].includes(action);
   if(s.view==='detail')return ['list','save','remove'].includes(action);
@@ -33,8 +34,8 @@ function allowed(s,action){
   if(s.view==='compare')return action==='list';
   return ['save','remove','jump','similar','detail','go'].includes(action)||action==='more'&&s.tab==='results'||action==='page'&&rows.length>25;
 }
-export function createScenarioController({guild,service,adminAccess,active=()=>true,now=Date.now}){
-  const sessions=new Map();
+export function createScenarioController({guild,client,service,adminAccess,active=()=>true,now=Date.now}){
+  const sessions=new Map(),threads=createScenarioThreads({guild,client,service,active,now});
   const context=i=>{
     ensure(service&&active()&&i.guildId===guild.id&&!i.user?.bot&&[i.guildId,i.user?.id,i.channelId].every(scenarioId));
     return {guild:guild.id,user:i.user.id,channel:i.channelId};
@@ -94,7 +95,9 @@ export function createScenarioController({guild,service,adminAccess,active=()=>t
     let notice='';
     const mode=s.form?.name;
     delete s.form;
-    if(member||name==='similar'){
+    if(name==='talk'||name==='talklocal'){
+      notice=await threads.start(ctx,name==='talklocal',authorize);
+    }else if(member||name==='similar'){
       const value=member?i.fields.getTextInputValue('conditions'):undefined;
       const similar=name==='similar'?record:undefined;
       ensure(member?Object.hasOwn(forms,mode):!!similar);
@@ -136,7 +139,12 @@ export function createScenarioController({guild,service,adminAccess,active=()=>t
   async function handle(i){
     let locked;
     try{
-      const ctx=context(i),s=sessions.get(sessionKey(ctx));
+      const ctx=context(i);
+      if(i.customId?.startsWith('scenario:talk:')){
+        try{await threads.handle(i);}catch{/* Never edit a shared thread reply after a failed button acknowledgement. */}
+        return;
+      }
+      const s=sessions.get(sessionKey(ctx));
       const control=i.customId?.match(/^scenario:([0-9a-f]{24}):([a-z]{1,10})$/u);
       ensure(control&&s&&live(ctx,s)&&!s.busy);
       ensure(control[1]===(i.isModalSubmit()?s.form?.key:s.key));
@@ -151,5 +159,5 @@ export function createScenarioController({guild,service,adminAccess,active=()=>t
       }catch{/* A failed acknowledgement is never resent. */}
     }finally{if(locked)locked.busy=false;}
   }
-  return {open,admin,handle,close(){for(const id of sessions.keys())remove(id);}};
+  return {open,admin,handle,threads,close(){threads.close();for(const id of sessions.keys())remove(id);}};
 }

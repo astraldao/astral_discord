@@ -19,7 +19,7 @@ export const usage={input_tokens:1000,input_tokens_details:{cached_tokens:100,ca
 export function response(body,items=[],changes={}){
   const type=body.text.format.name,web=type==='scenario_web',luna=type==='scenario_luna';
   const data=luna?{message:body.text.format.schema.properties.message.enum.at(-1)}:
-    web?{items}:{order:JSON.parse(body.input).candidates.map(r=>r.index).reverse()};
+    web?{items}:type==='scenario_dialogue'?{action:'ask',question:'mood',numbers:[],filters:[],like:[],avoid:[]}:{order:JSON.parse(body.input).candidates.map(r=>r.index).reverse()};
   const sources=items.flatMap(r=>[r.sourceUrl,r.referenceUrl].filter(Boolean).map(url=>({type:'url',url})));
   return {status:'completed',model:body.model,service_tier:'default',usage:luna?{...usage,output_tokens:26,output_tokens_details:{reasoning_tokens:0},total_tokens:1026}:usage,
     output:[{type:'reasoning',summary:[{text:'PRIVATE_REASONING'}]},

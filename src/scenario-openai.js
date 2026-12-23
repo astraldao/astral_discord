@@ -1,3 +1,4 @@
+import {dialogueFormat,dialogueInstructions,verifiedIntent} from './scenario-intent.js';
 import {BoundedBytes} from './bounded-bytes.js';
 import {fold,canonicalSource,catalogFormat,exactKeys,invalidScenario,objectFormat,validateCatalog} from './scenario-record.js';
 import {models,outputCaps,scenarioCost} from './scenario-budget.js';
@@ -16,11 +17,12 @@ const phrases={
 };
 const traits=r=>({system:r.system,edition:r.edition,format:r.format,genre:r.genre,setting:r.setting,theme:r.theme,secretHo:r.secretHo,loss:r.loss});
 function parameters(kind,data,config){
+  if(kind==='dialogue')return {instructions:dialogueInstructions,input:data,schema:dialogueFormat};
   if(kind==='web'){
     const {query,rows}=data;
     return {
       instructions:webInstructions,
-      input:{conditions:query.filters,latest:query.latest===true,verify:rows.toSorted((a,b)=>a.checkedAt-b.checkedAt).slice(0,config.maxWebCalls).map(r=>r.sourceUrl),
+      input:{conditions:query.filters,preferences:query.taste,latest:query.latest===true,verify:rows.toSorted((a,b)=>a.checkedAt-b.checkedAt).slice(0,config.maxWebCalls).map(r=>r.sourceUrl),
         ...(query.similar?{similarTo:traits(query.similar),exclude:query.similar.sourceUrl}:{})},
       schema:catalogFormat,
       options:{tools:[{type:'web_search',search_context_size:'low',external_web_access:true,
@@ -30,7 +32,7 @@ function parameters(kind,data,config){
   }
   if(kind==='rank'){
     return {instructions:rankInstructions,
-      input:{conditions:data.query.filters,similarTo:data.query.similar?traits(data.query.similar):null,
+      input:{conditions:data.query.filters,preferences:data.query.taste,similarTo:data.query.similar?traits(data.query.similar):null,
         candidates:data.rows.map((r,index)=>({index,...traits(r),price:r.price,currency:r.currency,minutes:[r.voiceMax,r.textMax,r.otherMax]}))},
       schema:objectFormat({order:{type:'array',items:{type:'integer'},maxItems:10}})};
   }
@@ -72,7 +74,7 @@ async function receive(response,signal){
 // Also reject long verbatim fragments of the instruction text in a field,
 // including fragments spread across fields. This is not a semantic guarantee.
 const instructionFragments=new Set();
-for(const command of [webInstructions,rankInstructions]){
+for(const command of [webInstructions,rankInstructions,dialogueInstructions]){
   const compact=fold(command.replace('https://booth.pm/ja/items/数字',''));
   for(let i=0;i<=compact.length-14;i++){
     const fragment=compact.slice(i,i+14);
@@ -106,6 +108,7 @@ function extract(kind,response,data,privateStrings){
     const parsed=JSON.stringify(output);
     if(privateStrings.some(v=>parsed.includes(v)))throw invalidScenario();
   }
+  if(kind==='dialogue')return verifiedIntent(output,data.count);
   if(kind==='web'){
     const items=validateCatalog(output,sources);
     for(const item of items){
@@ -124,7 +127,7 @@ function extract(kind,response,data,privateStrings){
 }
 export function createScenarioAPI({budget,apiKey,privateStrings=[],fetcher=fetch,now=Date.now,timeout=45000}){
   const config=budget.config;
-  const enabled=typeof apiKey==='string'&&apiKey.length>0&&!/\s/u.test(apiKey);
+  const enabled=typeof apiKey==='string'&&/^[\x21-\x7e]{1,512}$/u.test(apiKey)&&!/^put_|^<|^your[_-]/iu.test(apiKey);
   const protectedValues=[apiKey,...privateStrings].filter(s=>typeof s==='string'&&s.length>=6);
   let stopped=false;
   return {get enabled(){return enabled&&!stopped;},async request(kind,ctx,data,authorize){
